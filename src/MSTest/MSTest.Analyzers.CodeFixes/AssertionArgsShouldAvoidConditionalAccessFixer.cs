@@ -59,7 +59,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                 SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
                 if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
                     assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
-                    !IsFixSupported(invocationExpressionSyntax, conditionalAccessExpressionSyntax))
+                    !IsFixSupported(editor.SemanticModel, invocationExpressionSyntax, conditionalAccessExpressionSyntax, fixAllContext.CancellationToken))
                 {
                     continue;
                 }
@@ -86,6 +86,8 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
     {
         // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
+        SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
 
         SyntaxNode conditionalAccess = root.FindNode(diagnostic.AdditionalLocations[0].SourceSpan, getInnermostNodeForTie: true);
@@ -93,7 +95,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
         SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
             assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
-            !IsFixSupported(invocationExpressionSyntax, conditionalAccessExpressionSyntax))
+            !IsFixSupported(semanticModel, invocationExpressionSyntax, conditionalAccessExpressionSyntax, context.CancellationToken))
         {
             return;
         }
@@ -296,7 +298,9 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
     //   opens or closes inside it would make one brace conditional and not the other, and a directive before the
     //   receiver would be copied into the null check. A directive before the assertion is closed by the token after
     //   the lambda, which the rewrite keeps outside the block.
-    private static bool IsFixSupported(InvocationExpressionSyntax assertInvocation, ConditionalAccessExpressionSyntax conditionalAccess)
+    // - An expression tree: a lambda converted to one, or nested in one, cannot have a statement body (CS0834), so the
+    //   rewrite would replace the unsupported null-propagating operator (CS8072) with another compiler error.
+    private static bool IsFixSupported(SemanticModel semanticModel, InvocationExpressionSyntax assertInvocation, ConditionalAccessExpressionSyntax conditionalAccess, CancellationToken cancellationToken)
     {
         if (assertInvocation.Parent is not LambdaExpressionSyntax)
         {
@@ -311,7 +315,28 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
 
         int receiverEnd = conditionalAccess.Expression.Span.End;
         return !assertInvocation.ArgumentList.DescendantNodes().Any(node =>
-            node is SingleVariableDesignationSyntax || (node.Span.End <= receiverEnd && IsPotentialSideEffect(node)));
+            node is SingleVariableDesignationSyntax || (node.Span.End <= receiverEnd && IsPotentialSideEffect(node))) &&
+            !IsInsideExpressionTree(semanticModel, assertInvocation, cancellationToken);
+    }
+
+    // A lambda is converted to an expression tree when its target type is Expression<TDelegate>, or its base type
+    // LambdaExpression or Expression. The target type is semantic: it can come from the parameter of a called method.
+    // A lambda nested in a lambda that is converted to an expression tree is converted to one too.
+    private static bool IsInsideExpressionTree(SemanticModel semanticModel, SyntaxNode node, CancellationToken cancellationToken)
+    {
+        INamedTypeSymbol? expressionType = semanticModel.Compilation.GetTypeByMetadataName(WellKnownTypeNames.SystemLinqExpressionsExpression);
+        foreach (LambdaExpressionSyntax lambda in node.Ancestors().OfType<LambdaExpressionSyntax>())
+        {
+            for (ITypeSymbol? type = semanticModel.GetTypeInfo(lambda, cancellationToken).ConvertedType; type is not null; type = type.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(type, expressionType))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     // This is syntactic and conservative. Operators, conversions, indexers and property accessors that run user code

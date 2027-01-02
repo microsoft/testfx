@@ -1373,6 +1373,85 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     }
 
     [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenTheLambdaIsAnExpressionTree()
+    {
+        // A lambda that is converted to an expression tree cannot have a statement body (CS0834), so the rewrite would
+        // replace the null-propagating operator error (CS8072) with another compiler error. The conversion is semantic:
+        // the target type can come from a parameter, from one of the non-generic base types, or from an enclosing lambda.
+        // An expression tree cannot use optional arguments (CS0854), so the assertions pass them explicitly.
+        const string code = """
+            #nullable enable
+            using System;
+            using System.Linq.Expressions;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                private static void Use(Expression<Action> expression)
+                {
+                }
+
+                public Expression<Action> Generic => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public LambdaExpression NonGenericBase => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public Expression NonGenericRoot => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public void PassedAsArgument() => Use(() => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|]);
+
+                public Expression<Func<Action>> Nested => () => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_FixAllSkipsLambdaExpressionBodyWhenTheLambdaIsAnExpressionTree()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using System.Linq.Expressions;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Expression<Action> Unsupported => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public Action Supported => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using System.Linq.Expressions;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Expression<Action> Unsupported => () => {|#0:Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|};
+
+                public Action Supported => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code, FixedCode = fixedCode };
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithLocation(0));
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [TestMethod]
     public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenAssertionDeclaresVariable()
     {
         // The null check is added before the assertion in the same block, so a variable declared by the assertion
