@@ -1,0 +1,33 @@
+{
+  "timestamp": "2027-01-02T13:42:10Z",
+  "run_url": "https://github.com/microsoft/testfx/actions/runs/53303979452",
+  "revision": "2e425f9c1a61df6ef9255877dd7c046cdc225fb8",
+  "branch": "main",
+  "tasks": [2, 3, 5],
+  "commands": {
+    "build": "TMPDIR=/tmp/gh-aw/agent ./build.sh -c Release --projects /home/runner/work/testfx/testfx/test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --disablePipelineSetResult -v quiet",
+    "tests": "TMPDIR=/tmp/gh-aw/agent python -B .github/scripts/test_compare_benchmark_allocations.py -v",
+    "benchmark": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet run --project test/Performance/MSTest.Performance.Benchmarks -c Release --no-build -- --filter '*MSTestTestNodeConverterBenchmarks*' --exporters JSON --buildTimeout 600 --cli /home/runner/work/testfx/testfx/.dotnet/dotnet --artifacts /tmp/gh-aw/agent/node-conversion-53303979452",
+    "format": "TMPDIR=/tmp/gh-aw/agent ./.dotnet/dotnet format test/Performance/MSTest.Performance.Benchmarks/MSTest.Performance.Benchmarks.csproj --no-restore --verify-no-changes --verbosity quiet",
+    "parser": "Existing allocation comparator CLI: actual results directory, nonexistent missing-baseline.json, Baseline.json/Summary.md outputs, run-id 53303979452. Exact three identities/one run/three Collecting baseline (0/3) rows verified."
+  },
+  "validation": "Pinned Release build exit 0, no warnings/errors, MSBuild 2:14.82 (not build-performance evidence); normal SDK installer fallback succeeded. Comparator 7/7. Full formatter exit 2 for existing IDE0005 TestDataSourceUtilitiesBenchmarks.cs:4; no unrelated fix or issue. README/nightly/project/global.json cross-checked. Normal job 3/3 and all three processes exit 0; 63.07s benchmark/266.25s total. High-priority setup denied; no workaround. No pack, process runner, full .NET unit suite or PR-code execution.",
+  "baseline": {
+    "identity_prefix": "MSTest.Performance.Benchmarks.MSTestTestNodeConverterBenchmarks.",
+    "environment": "Linux X64 AMD EPYC 7763, 4 logical/2 physical cores, BenchmarkDotNet 0.15.8, SDK 12.0.100-alpha.1.26609.104, .NET 10.0.15, optimized Release, normal job.",
+    "method": "Existing benchmark prepares three UnitTestElements and primes caches in GlobalSetup. Each measured call uses actual ToDiscoveredTestNode with TRX disabled. Plain, managed string/int parameters, and Fast/Unit categories plus Owner=MSTest trait are different workloads, not matched revisions.",
+    "columns": ["method", "mean_ns", "median_ns", "standard_error_ns", "samples", "reported_bytes_per_op"],
+    "rows": [
+      ["ConvertPlainTest", 37.4715288248327, 37.70609870553017, 0.20019366222538726, 18, 104],
+      ["ConvertParameterizedTest", 76.0337009640301, 76.05275547504425, 0.3702517166814225, 17, 216],
+      ["ConvertTestWithMetadata", 70.29781179536472, 69.58176285028458, 0.37296445473066625, 22, 200]
+    ],
+    "adapter_sha256": "4818904c0febe7fc8a19870bc9df71a7fb5474b3f9d8e164dbd6a4fdb41cf443",
+    "evidence": "Three exact FullName identities and 57 finite positive original samples match N/recomputed means/medians/nightly metrics. Producer and benchmark-consumer adapter hashes match. Temporary dependency-free harness referenced the actual benchmark/adapter/platform binaries: three seeded fixtures plus 3000 repeated conversions, 28004 checks pass for stable UID/display name, exact property count/state/identifier/parameter values/metadata order, distinct mutable node/bag, reused parameterless identifier, and mutation-safe separate parameter arrays. Loaded adapter hash also matches. Harness Release build exit 0/no warnings/errors using normal in-process fallback.",
+    "limits": "Current-revision steady-state baseline only; no speedup, regression, cold discovery, lifecycle/reporting throughput or peak-memory claim. Hosted noise/outlier removal apply. Initial temporary fixture incorrectly expected category insertion order; corrected after reading PropertyBag prepend traversal (actual Owner, Unit, Fast), then all checks passed. Not a production defect or red-phase proof."
+  },
+  "decision": "Converter already caches immutable base metadata per weak element key. Remaining distinct TestNode/PropertyBag allocations and parameter-array copies preserve mutable consumer isolation. No confident optimization selected; no prototype, duplicate benchmark or unmeasured performance claim. Preserve singleton/console deferrals and rejected eager dictionary sizing. LSP unavailable; scoped source reads used. Shallow one-commit checkout prevents complete historical diff scan; old cursor retained.",
+  "github": "Complete open prefixed PR query returned 0. General performance issue query returned 0; exact area/performance lookup returned three integrity-filtered issues. Hidden evaluations/cursor pending, no alternate retrieval or comments. Four monthly lookup results filtered; no reread, blind update, replacement or rollover. Ancillary reporting gap; check-offs preserved. #13307 individual live state not read this rotation; Jan1 maintenance record remains historical, not current evidence.",
+  "delivery": "No repository change, branch, commit, issue, comment or PR; clean main. Dated memory record/schedule/backlog updated. Task-owned benchmark directory/log and temporary contract harness removed after capturing validated evidence; normal build caches/outputs retained.",
+  "next": "Rotate Tasks 6/4; revalidate live state before PR maintenance and do not retrieve previously filtered content through alternate paths. Task 3 only with matched safe measurements; no repeated benchmark proposals or hidden cursor/check-off advancement."
+}
