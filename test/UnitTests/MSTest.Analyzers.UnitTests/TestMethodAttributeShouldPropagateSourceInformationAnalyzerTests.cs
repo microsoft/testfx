@@ -1398,6 +1398,53 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow("public int Observed() => callerLineNumber.Source.Value;", false, DisplayName = "PrimaryMethodNamespaceQualifier")]
+    [DataRow("public int Observed { get { return callerLineNumber.Source.Value; } }", true, DisplayName = "PartialPrimaryGetterNamespaceQualifier")]
+    public async Task WhenPrimaryParameterWouldShadowMemberQualifier_SingleFixLeavesBaseUnchanged(string member, bool separatePart)
+    {
+        string baseType = $$"""
+            namespace callerLineNumber { static class Source { public const int Value = 42; } }
+
+            public partial class BaseAttribute() : TestMethodAttribute
+            {
+                {{(separatePart ? string.Empty : member)}}
+            }
+            """;
+        string? otherPart = separatePart ? $"public partial class BaseAttribute {{ {member} }}" : null;
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, string.Empty, additionalSource: otherPart);
+        await AssertDerivedConstructorFixAsync(changed, baseType, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    public async Task WhenPrimaryBaseMethodReadsOwnMember_SingleFixForwardsCallerInfo()
+    {
+        const string baseType = """
+            public class BaseAttribute() : TestMethodAttribute
+            {
+                public int callerLineNumber => 42;
+                public int Observed() => callerLineNumber;
+            }
+            """;
+        const string fixedBaseType = """
+            public class BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : TestMethodAttribute(callerFilePath, callerLineNumber)
+            {
+                public int callerLineNumber => 42;
+                public int Observed() => callerLineNumber;
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        Document changed = await ApplyDerivedConstructorFixAsync(workspace, baseType, string.Empty);
+        SemanticModel model = (await changed.GetSemanticModelAsync())!;
+        IdentifierNameSyntax reference = Assert.ContainsSingle(
+            name => name.Parent is ArrowExpressionClauseSyntax && name.Identifier.ValueText == "callerLineNumber",
+            (await model.SyntaxTree.GetRootAsync()).DescendantNodes().OfType<IdentifierNameSyntax>());
+        Assert.IsInstanceOfType<IPropertySymbol>(model.GetSymbolInfo(reference).Symbol);
+        await AssertDerivedConstructorFixAsync(changed, fixedBaseType, "callerFilePath, callerLineNumber", null);
+    }
+
+    [TestMethod]
     public async Task WhenBaseIsGenerated_SingleFixChangesOnlyHandwrittenDerivedConstructor()
     {
         const string generated = """
@@ -1512,7 +1559,10 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("public", "var type = typeof(BaseAttribute); return System.Activator.CreateInstance(type);", DisplayName = "ActivateByLocalType")]
     [DataRow("public", "static object Create(System.Type type) => System.Activator.CreateInstance(type); return Create(typeof(BaseAttribute));", DisplayName = "ActivateByForwardedType")]
     [DataRow("public", "static object Create<T>() => System.Activator.CreateInstance(typeof(T)); return Create<BaseAttribute>();", DisplayName = "ActivateByTypeParameter")]
-    public async Task WhenActivatorCreatesBase_SingleFixPreservesParameterlessConstructor(string accessibility, string body)
+    [DataRow("public", "return typeof(BaseAttribute).GetConstructor(System.Type.EmptyTypes)!.Invoke(null);", DisplayName = "GetParameterlessConstructor")]
+    [DataRow("protected", "return typeof(BaseAttribute).GetConstructor(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic, null, System.Type.EmptyTypes, null)!.Invoke(null);",
+        DisplayName = "GetNonPublicParameterlessConstructor")]
+    public async Task WhenReflectionCreatesBase_SingleFixPreservesParameterlessConstructor(string accessibility, string body)
     {
         string baseType = $$"""
             public class BaseAttribute : TestMethodAttribute
@@ -1542,7 +1592,9 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [TestMethod]
     [DataRow("var type = typeof(callerLineNumber); _ = System.Activator.CreateInstance(type);", DisplayName = "UnrelatedLocalType")]
     [DataRow("_ = System.Activator.CreateInstance(typeof(callerLineNumber));", DisplayName = "UnrelatedDirectType")]
-    public async Task WhenActivatorCreatesUnrelatedType_SingleFixForwardsCallerInfo(string body)
+    [DataRow("_ = typeof(callerLineNumber).GetConstructor(System.Type.EmptyTypes);", DisplayName = "UnrelatedConstructorLookup")]
+    [DataRow("_ = typeof(BaseAttribute).GetConstructor(new[] { typeof(int) });", DisplayName = "NonEmptyConstructorLookup")]
+    public async Task WhenReflectionDoesNotRequireBaseConstructor_SingleFixForwardsCallerInfo(string body)
     {
         string baseType = $$"""
             public class callerLineNumber { }
@@ -1726,6 +1778,25 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             """;
 
         await VerifyDerivedConstructorFixAsync(baseType, baseType, arguments, arguments, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    [DataRow("dynamic", "object", "n", "new object()", DisplayName = "DynamicObjectForwarding")]
+    [DataRow("System.Collections.Generic.List<dynamic>", "System.Collections.Generic.List<object>", "n", "new System.Collections.Generic.List<object>()", DisplayName = "NestedDynamicForwarding")]
+    [DataRow("(int x, int y)", "(int a, int b)", "n", "(1, 2)", DisplayName = "TupleNamesForwarding")]
+    [DataRow("dynamic", "object", "id", "new object()", DisplayName = "DynamicObjectNameCollision")]
+    public async Task WhenBaseOverloadsHaveIdentityConvertibleTypes_SingleFixPreservesSignatures(string original, string forwarding, string name, string argument)
+    {
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute({{original}} n) { }
+                protected BaseAttribute({{forwarding}} {{name}}, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1) : base(file, line) { }
+            }
+            """;
+
+        string fixedArguments = name == "n" ? $"{argument}, callerFilePath, callerLineNumber" : argument;
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, argument, fixedArguments, ["BaseAttribute"]);
     }
 
     [TestMethod]

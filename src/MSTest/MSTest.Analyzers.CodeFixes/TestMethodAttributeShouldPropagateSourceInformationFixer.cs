@@ -144,33 +144,42 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             return true;
         }
 
-        // Primary parameters also take precedence over members in instance initializers, including in other parts.
+        // Primary parameters are in scope in instance members across all parts of the type.
         return declaration is TypeDeclarationSyntax { ParameterList: not null } primary
             && model.GetDeclaredSymbol(primary, cancellationToken) is { } type
-            && type.GetMembers().Where(member => !member.IsStatic && member is IFieldSymbol or IPropertySymbol or IEventSymbol)
-                .SelectMany(member => member.DeclaringSyntaxReferences)
-                .Select(reference => reference.GetSyntax(cancellationToken) switch
-                {
-                    PropertyDeclarationSyntax property => property.Initializer,
-                    VariableDeclaratorSyntax variable => variable.Initializer,
-                    _ => null,
-                })
-                .OfType<EqualsValueClauseSyntax>()
-                .Any(initializer => initializer.DescendantNodes().OfType<IdentifierNameSyntax>()
-                    .Any(name => IsAddedName(name.Identifier) && WouldShadowMember(name)));
+            && type.DeclaringSyntaxReferences.Select(reference => reference.GetSyntax(cancellationToken))
+                .OfType<TypeDeclarationSyntax>()
+                .SelectMany(part => part.Members)
+                .Where(member => member is BaseFieldDeclarationSyntax or BasePropertyDeclarationSyntax or BaseMethodDeclarationSyntax
+                    && !member.Modifiers.Any(SyntaxKind.StaticKeyword))
+                .Any(member => member.DescendantNodes().OfType<IdentifierNameSyntax>()
+                    .Any(name => IsAddedName(name.Identifier) && WouldShadowMember(name, type)));
 
         bool IsAddedName(SyntaxToken token) => token.IsKind(SyntaxKind.IdentifierToken)
             && ((update.AddedCallerFilePath && token.ValueText == CallerFilePathParameterName)
                 || (update.AddedCallerLineNumber && token.ValueText == CallerLineNumberParameterName));
 
         // A bare member or the qualifier in Type.Member can bind to the new parameter instead.
-        bool WouldShadowMember(IdentifierNameSyntax name)
+        bool WouldShadowMember(IdentifierNameSyntax name, INamedTypeSymbol? primaryType = null)
         {
+            if (name.Parent is MemberBindingExpressionSyntax or NameColonSyntax or NameEqualsSyntax
+                || (name.Parent is MemberAccessExpressionSyntax access && access.Name == name)
+                || SyntaxFacts.IsInNamespaceOrTypeContext(name))
+            {
+                return false;
+            }
+
             SemanticModel nameModel = name.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(name.SyntaxTree);
-            return name.Parent is not (MemberBindingExpressionSyntax or NameColonSyntax or NameEqualsSyntax)
-                && (name.Parent is not MemberAccessExpressionSyntax access || access.Name != name)
-                && !SyntaxFacts.IsInNamespaceOrTypeContext(name)
-                && nameModel.GetSymbolInfo(name, cancellationToken).Symbol is IFieldSymbol or IPropertySymbol or IEventSymbol or IMethodSymbol or INamespaceOrTypeSymbol;
+            ISymbol? symbol = nameModel.GetSymbolInfo(name, cancellationToken).Symbol;
+            if (symbol is not (IFieldSymbol or IPropertySymbol or IEventSymbol or IMethodSymbol or INamespaceOrTypeSymbol))
+            {
+                return false;
+            }
+
+            // The type's own members win in bodies, but not in field or property initializers.
+            return primaryType is null || !SymbolEqualityComparer.Default.Equals(symbol.ContainingType, primaryType)
+                || name.Ancestors().OfType<EqualsValueClauseSyntax>().Any(clause =>
+                    clause.Parent is PropertyDeclarationSyntax or VariableDeclaratorSyntax { Parent.Parent: BaseFieldDeclarationSyntax });
         }
     }
 
@@ -182,6 +191,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         }
 
         // Unlike forwarding compatibility, overload identity ignores parameter names, defaults and accessibility.
+        // C# identity conversions also ignore tuple element names and dynamic vs object, even in generic types.
         List<(ITypeSymbol Type, bool ByRef)> signature = GetSignature(target, update);
         foreach (IMethodSymbol candidate in target.ContainingType.InstanceConstructors)
         {
@@ -192,7 +202,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
             List<(ITypeSymbol Type, bool ByRef)> other = GetSignature(candidate, GetUpdatedTarget(candidate, declarations, cancellationToken));
             if (signature.Count == other.Count && signature.Zip(other, (left, right) =>
-                left.ByRef == right.ByRef && SymbolEqualityComparer.Default.Equals(left.Type, right.Type)).All(equal => equal))
+                left.ByRef == right.ByRef && compilation.ClassifyCommonConversion(left.Type, right.Type).IsIdentity).All(equal => equal))
             {
                 return true;
             }
@@ -308,7 +318,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         {
             // Only reflection can require a nonpublic constructor; new() always requires a public one.
             InvocationExpressionSyntax call => isPublic
-                || (call.ArgumentList.Arguments.Count >= 2 && call.Expression.GetLastToken().ValueText == nameof(Activator.CreateInstance)),
+                || (call.ArgumentList.Arguments.Count >= 2 && call.Expression.GetLastToken().ValueText is nameof(Activator.CreateInstance) or nameof(Type.GetConstructor)),
             GenericNameSyntax => isPublic,
             // Delegate conversions can infer constrained type arguments without an invocation or type argument list.
             IdentifierNameSyntax or MemberAccessExpressionSyntax => isPublic
@@ -322,6 +332,11 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     {
         return model.GetSymbolInfo(node, cancellationToken).Symbol switch
         {
+            IMethodSymbol { Name: nameof(Type.GetConstructor) } method
+                when SymbolEqualityComparer.Default.Equals(method.ContainingType, model.Compilation.GetTypeByMetadataName("System.Type"))
+                => node is InvocationExpressionSyntax && model.GetOperation(node, cancellationToken) is IInvocationOperation { Instance: { } receiver } lookup
+                    && ActivatesTarget(receiver) && lookup.Arguments.Any(argument => argument.Parameter?.Type is IArrayTypeSymbol { ElementType.Name: nameof(Type) }
+                        && argument.Value is not IArrayCreationOperation { DimensionSizes: [{ ConstantValue.Value: > 0 }] }),
             IMethodSymbol { Name: nameof(Activator.CreateInstance) } method
                 when SymbolEqualityComparer.Default.Equals(method.ContainingType, model.Compilation.GetTypeByMetadataName("System.Activator"))
                 => method.TypeArguments.Any(IsTarget)
@@ -659,13 +674,13 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 && constructor.Parameters.All(parameter => Matches(parameter, remaining[parameter.Ordinal]));
         }
 
-        static bool Matches(IParameterSymbol original, IParameterSymbol candidate)
+        bool Matches(IParameterSymbol original, IParameterSymbol candidate)
             => original.Name == candidate.Name
                 && original.RefKind == candidate.RefKind
                 && original.IsParams == candidate.IsParams
                 && original.IsOptional == candidate.IsOptional
                 && (!original.IsOptional || (original.HasExplicitDefaultValue && candidate.HasExplicitDefaultValue && Equals(original.ExplicitDefaultValue, candidate.ExplicitDefaultValue)))
-                && SymbolEqualityComparer.Default.Equals(original.Type, candidate.Type);
+                && semanticModel.Compilation.ClassifyCommonConversion(original.Type, candidate.Type).IsIdentity;
     }
 
     private static IParameterSymbol? GetCallerInfoParameter(IMethodSymbol? constructor, string attributeName)
