@@ -328,6 +328,60 @@ public sealed class CodeFixContinuationTests
     }
 
     [TestMethod]
+    [DataRow(FixAllScope.Document, "42")]
+    [DataRow(FixAllScope.Project, "42, callerFilePath, callerLineNumber")]
+    [DataRow(FixAllScope.Solution, "42, callerFilePath, callerLineNumber")]
+    public async Task CallerInfo_FixAllForwardsOnlyWhenBaseDocumentIsInScope(FixAllScope scope, string expectedArguments)
+    {
+        const string derivedSource = """
+            using System.Runtime.CompilerServices;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute() : base(42) { }
+            }
+            """;
+        const string baseSource = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute(int id) : base() { }
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        Document derived = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, derivedSource);
+        Document baseDocument = derived.Project.AddDocument("Base.cs", baseSource);
+        derived = baseDocument.Project.GetDocument(derived.Id)!;
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(derived, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
+        Assert.HasCount(2, diagnostics);
+        var fixer = new TestMethodAttributeShouldPropagateSourceInformationFixer();
+        var context = new FixAllContext(derived, fixer, scope, nameof(TestMethodAttributeShouldPropagateSourceInformationFixer),
+            fixer.FixableDiagnosticIds, new SnapshotDiagnosticProvider(diagnostics), CancellationToken.None);
+        CodeAction action = (await fixer.GetFixAllProvider().GetFixAsync(context))!;
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(derived, action);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, $$"""
+            using System.Runtime.CompilerServices;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base({{expectedArguments}}) { }
+            }
+            """);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed.Project.GetDocument(baseDocument.Id)!, scope == FixAllScope.Document ? baseSource : """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute(int id, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+            """);
+    }
+
+    [TestMethod]
     public async Task Timeout_IncompleteAttribute_ReportsDiagnosticWithoutUnsafeFix()
     {
         const string source = """
@@ -736,8 +790,11 @@ public sealed class CodeFixContinuationTests
 
     private sealed class SnapshotDiagnosticProvider(ImmutableArray<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
     {
-        public override Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken)
-            => Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);
+        public override async Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken)
+        {
+            SyntaxTree? tree = await document.GetSyntaxTreeAsync(cancellationToken);
+            return diagnostics.Where(diagnostic => diagnostic.Location.SourceTree == tree);
+        }
 
         public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken)
             => Task.FromResult<IEnumerable<Diagnostic>>([]);

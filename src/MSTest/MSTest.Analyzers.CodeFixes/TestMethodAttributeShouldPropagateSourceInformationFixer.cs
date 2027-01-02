@@ -34,8 +34,35 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
     /// <inheritdoc />
     public override FixAllProvider GetFixAllProvider()
-        => FixAllProvider.Create(static async (context, document, diagnostics)
-            => await AddCallerInfoParametersAsync(document, diagnostics, context.CancellationToken).ConfigureAwait(false));
+        => new CallerInfoFixAllProvider();
+
+    private sealed class CallerInfoFixAllProvider : FixAllProvider
+    {
+        public override Task<CodeAction?> GetFixAsync(FixAllContext fixAllContext)
+            => Task.FromResult<CodeAction?>(CodeAction.Create(
+                CodeFixResources.AddCallerInfoParametersFix,
+                c => FixAllAsync(fixAllContext.WithCancellationToken(c)),
+                nameof(TestMethodAttributeShouldPropagateSourceInformationFixer)));
+
+        private static async Task<Solution> FixAllAsync(FixAllContext context)
+        {
+            var diagnostics = new List<Diagnostic>();
+            if (context.Scope == FixAllScope.Document)
+            {
+                diagnostics.AddRange(await context.GetDocumentDiagnosticsAsync(context.Document!).ConfigureAwait(false));
+            }
+            else
+            {
+                IEnumerable<Project> projects = context.Scope == FixAllScope.Solution ? context.Solution.Projects : [context.Project];
+                foreach (Project project in projects.Where(project => project.Language == LanguageNames.CSharp))
+                {
+                    diagnostics.AddRange(await context.GetAllDiagnosticsAsync(project).ConfigureAwait(false));
+                }
+            }
+
+            return await AddCallerInfoParametersAsync(context.Solution, diagnostics, context.CancellationToken).ConfigureAwait(false);
+        }
+    }
 
     /// <inheritdoc />
     public override async Task RegisterCodeFixesAsync(CodeFixContext context)
@@ -50,25 +77,44 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         context.RegisterCodeFix(
             CodeAction.Create(
                 title: CodeFixResources.AddCallerInfoParametersFix,
-                createChangedDocument: c => AddCallerInfoParametersAsync(context.Document, [diagnostic], c),
+                createChangedSolution: c => AddCallerInfoParametersAsync(context.Document.Project.Solution, [diagnostic], c),
                 equivalenceKey: nameof(TestMethodAttributeShouldPropagateSourceInformationFixer)),
             diagnostic);
     }
 
-    private static async Task<Document> AddCallerInfoParametersAsync(Document document, ImmutableArray<Diagnostic> diagnostics, CancellationToken cancellationToken)
+    private static async Task<Solution> AddCallerInfoParametersAsync(Solution originalSolution, IEnumerable<Diagnostic> diagnostics, CancellationToken cancellationToken)
     {
-        SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-        SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-        var declarations = diagnostics.Select(diagnostic => root.FindToken(diagnostic.Location.SourceSpan.Start).Parent!).ToImmutableHashSet();
-
-        return document.WithSyntaxRoot(root.ReplaceNodes(declarations, (original, rewritten) => original switch
+        // Resolve every call against the same snapshot, including declarations selected in other documents.
+        var declarations = new HashSet<SyntaxNode>();
+        foreach (IGrouping<SyntaxTree?, Diagnostic> group in diagnostics.GroupBy(diagnostic => diagnostic.Location.SourceTree))
         {
-            ConstructorDeclarationSyntax constructor => UpdateConstructor(constructor, semanticModel, declarations, cancellationToken),
-            // Adding another constructor next to a primary constructor does not compile unless it chains to it (CS8862).
-            TypeDeclarationSyntax { ParameterList: not null } type => UpdatePrimaryConstructor(type, (TypeDeclarationSyntax)rewritten, semanticModel, declarations, cancellationToken),
-            BaseTypeDeclarationSyntax => AddConstructor(document, (BaseTypeDeclarationSyntax)rewritten),
-            _ => rewritten,
-        }));
+            if (group.Key is not { } tree || originalSolution.GetDocument(tree) is null)
+            {
+                continue;
+            }
+
+            SyntaxNode root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
+            declarations.UnionWith(group.Select(diagnostic => root.FindToken(diagnostic.Location.SourceSpan.Start).Parent!));
+        }
+
+        Solution solution = originalSolution;
+        foreach (IGrouping<SyntaxTree, SyntaxNode> group in declarations.GroupBy(node => node.SyntaxTree))
+        {
+            Document document = originalSolution.GetDocument(group.Key)!;
+            SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            SemanticModel semanticModel = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            SyntaxNode updatedRoot = root.ReplaceNodes(group, (original, rewritten) => original switch
+            {
+                ConstructorDeclarationSyntax constructor => UpdateConstructor(constructor, semanticModel, declarations, cancellationToken),
+                // Adding another constructor next to a primary constructor does not compile unless it chains to it (CS8862).
+                TypeDeclarationSyntax { ParameterList: not null } type => UpdatePrimaryConstructor(type, (TypeDeclarationSyntax)rewritten, semanticModel, declarations, cancellationToken),
+                BaseTypeDeclarationSyntax => AddConstructor(document, (BaseTypeDeclarationSyntax)rewritten),
+                _ => rewritten,
+            });
+            solution = solution.WithDocumentSyntaxRoot(document.Id, updatedRoot);
+        }
+
+        return solution;
     }
 
     private static ParameterSyntax GetNewParameter(string attributeName)
@@ -102,7 +148,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     private static ConstructorDeclarationSyntax UpdateConstructor(
         ConstructorDeclarationSyntax constructorDeclaration,
         SemanticModel semanticModel,
-        ImmutableHashSet<SyntaxNode> declarations,
+        HashSet<SyntaxNode> declarations,
         CancellationToken cancellationToken)
     {
         ConstructorUpdate caller = AddMissingCallerInfoParameters(constructorDeclaration.ParameterList);
@@ -131,39 +177,56 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         TypeDeclarationSyntax typeDeclaration,
         TypeDeclarationSyntax rewritten,
         SemanticModel semanticModel,
-        ImmutableHashSet<SyntaxNode> declarations,
+        HashSet<SyntaxNode> declarations,
         CancellationToken cancellationToken)
     {
         ConstructorUpdate caller = AddMissingCallerInfoParameters(typeDeclaration.ParameterList!);
         TypeDeclarationSyntax newTypeDeclaration = rewritten.WithParameterList(caller.ParameterList);
 
-        // The base class is always the first entry of the base list.
-        if (typeDeclaration.BaseList is { Types: [BaseTypeSyntax baseType, ..] } baseList)
+        INamedTypeSymbol? type = semanticModel.GetDeclaredSymbol(typeDeclaration, cancellationToken);
+        if (type?.BaseType is not { } baseClass)
         {
-            var primaryBase = baseType as PrimaryConstructorBaseTypeSyntax;
-            IMethodSymbol? baseConstructor = primaryBase is not null
-                ? semanticModel.GetSymbolInfo(primaryBase, cancellationToken).Symbol as IMethodSymbol
-                : GetImplicitBaseConstructor(semanticModel.GetDeclaredSymbol(typeDeclaration, cancellationToken));
-            ConstructorUpdate? updatedTarget = GetUpdatedTarget(baseConstructor, declarations, cancellationToken);
-            if (updatedTarget is null)
-            {
-                baseConstructor = GetForwardingOverload(baseConstructor, semanticModel, baseType.SpanStart);
-            }
+            return newTypeDeclaration;
+        }
 
-            ArgumentListSyntax arguments = PassCallerInfoArguments(primaryBase?.ArgumentList ?? SyntaxFactory.ArgumentList(), baseConstructor, caller, updatedTarget);
+        BaseListSyntax baseList = typeDeclaration.BaseList ?? SyntaxFactory.BaseList();
+        BaseTypeSyntax? baseType = baseList.Types.FirstOrDefault();
+        var primaryBase = baseType as PrimaryConstructorBaseTypeSyntax;
+        IMethodSymbol? baseConstructor = primaryBase is not null
+            ? semanticModel.GetSymbolInfo(primaryBase, cancellationToken).Symbol as IMethodSymbol
+            : GetImplicitBaseConstructor(type);
+        ConstructorUpdate? updatedTarget = GetUpdatedTarget(baseConstructor, declarations, cancellationToken);
+        int position = typeDeclaration.ParameterList!.Span.End;
+        if (updatedTarget is null)
+        {
+            baseConstructor = GetForwardingOverload(baseConstructor, semanticModel, position);
+        }
+
+        ArgumentListSyntax arguments = PassCallerInfoArguments(primaryBase?.ArgumentList ?? SyntaxFactory.ArgumentList(), baseConstructor, caller, updatedTarget);
+        if (baseType is not null && SymbolEqualityComparer.Default.Equals(semanticModel.GetTypeInfo(baseType.Type, cancellationToken).Type, baseClass))
+        {
             PrimaryConstructorBaseTypeSyntax newBaseType = primaryBase?.WithArgumentList(arguments)
                 ?? SyntaxFactory.PrimaryConstructorBaseType(baseType.Type.WithoutTrivia(), arguments).WithTriviaFrom(baseType);
 
-            newTypeDeclaration = newTypeDeclaration.WithBaseList(baseList.WithTypes(baseList.Types.Replace(baseType, newBaseType)));
+            return newTypeDeclaration.WithBaseList(baseList.WithTypes(baseList.Types.Replace(baseType, newBaseType)));
         }
 
-        return newTypeDeclaration;
+        // A different partial declaration may specify the base class, leaving only interfaces here.
+        TypeSyntax name = SyntaxFactory.ParseTypeName(baseClass.ToMinimalDisplayString(semanticModel, position));
+        PrimaryConstructorBaseTypeSyntax addedBase = SyntaxFactory.PrimaryConstructorBaseType(name, arguments);
+        if (typeDeclaration.BaseList is null)
+        {
+            addedBase = addedBase.WithTrailingTrivia(caller.ParameterList.GetTrailingTrivia());
+            newTypeDeclaration = newTypeDeclaration.WithParameterList(caller.ParameterList.WithoutTrailingTrivia());
+        }
+
+        return newTypeDeclaration.WithBaseList(baseList.WithTypes(baseList.Types.Insert(0, addedBase)));
     }
 
-    private static ConstructorUpdate? GetUpdatedTarget(IMethodSymbol? constructor, ImmutableHashSet<SyntaxNode> declarations, CancellationToken cancellationToken)
+    private static ConstructorUpdate? GetUpdatedTarget(IMethodSymbol? constructor, HashSet<SyntaxNode> declarations, CancellationToken cancellationToken)
     {
         // The semantic model describes the original target. Only account for new parameters when
-        // its declaration is also being fixed in this document.
+        // its declaration is also being fixed in this batch.
         SyntaxNode? target = constructor is { IsImplicitlyDeclared: true }
             ? constructor.ContainingType.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken)
             : constructor?.DeclaringSyntaxReferences.FirstOrDefault()?.GetSyntax(cancellationToken);
@@ -270,8 +333,10 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
     private static IMethodSymbol? GetForwardingOverload(IMethodSymbol? constructor, SemanticModel semanticModel, int position)
     {
-        // An empty base() prefers a parameterless constructor over an overload with optional caller info.
-        if (constructor is not { Parameters.IsEmpty: true })
+        // A shorter overload can win over one that adds optional caller information.
+        if (constructor is null
+            || GetCallerInfoParameter(constructor, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerFilePathAttribute) is not null
+            || GetCallerInfoParameter(constructor, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerLineNumberAttribute) is not null)
         {
             return constructor;
         }
@@ -279,12 +344,22 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         IMethodSymbol[] candidates =
         [
             .. constructor.ContainingType.InstanceConstructors.Where(candidate =>
-                candidate.Parameters.All(parameter => parameter.IsOptional || parameter.IsParams)
-                && GetCallerInfoParameter(candidate, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerFilePathAttribute) is not null
-                && GetCallerInfoParameter(candidate, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerLineNumberAttribute) is not null
+                candidate.Parameters.Length >= constructor.Parameters.Length + 2
+                && constructor.Parameters.All(parameter => Matches(parameter, candidate.Parameters[parameter.Ordinal]))
+                && candidate.Parameters.Skip(constructor.Parameters.Length).All(parameter => parameter.IsOptional || parameter.IsParams)
+                && GetCallerInfoParameter(candidate, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerFilePathAttribute)?.Ordinal >= constructor.Parameters.Length
+                && GetCallerInfoParameter(candidate, WellKnownTypeNames.SystemRuntimeCompilerServicesCallerLineNumberAttribute)?.Ordinal >= constructor.Parameters.Length
                 && semanticModel.IsAccessible(position, candidate)),
         ];
         return candidates.Length == 1 ? candidates[0] : constructor;
+
+        static bool Matches(IParameterSymbol original, IParameterSymbol candidate)
+            => original.Name == candidate.Name
+                && original.RefKind == candidate.RefKind
+                && original.IsParams == candidate.IsParams
+                && original.IsOptional == candidate.IsOptional
+                && (!original.IsOptional || (original.HasExplicitDefaultValue && candidate.HasExplicitDefaultValue && Equals(original.ExplicitDefaultValue, candidate.ExplicitDefaultValue)))
+                && SymbolEqualityComparer.Default.Equals(original.Type, candidate.Type);
     }
 
     private static IParameterSymbol? GetCallerInfoParameter(IMethodSymbol constructor, string attributeName)

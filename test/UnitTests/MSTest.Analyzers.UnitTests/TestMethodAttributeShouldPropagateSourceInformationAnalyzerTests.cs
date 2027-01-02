@@ -154,6 +154,46 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    [DataRow("42", "42, callerFilePath, callerLineNumber")]
+    [DataRow("id: 42", "id: 42, path: callerFilePath, line: callerLineNumber")]
+    public async Task WhenBaseOverloadExtendsOriginalSignature_FixPreservesArgumentsAndForwardsCallerInfo(string arguments, string fixedArguments)
+    {
+        const string intermediate = """
+            #pragma warning disable MSTEST0057
+            public class IntermediateAttribute : TestMethodAttribute
+            {
+                protected IntermediateAttribute(int id) { }
+                protected IntermediateAttribute(int id, [CallerFilePath] string path = "", [CallerLineNumber] int line = -1) : base(path, line) { }
+                protected IntermediateAttribute(string name, [CallerFilePath] string path = "", [CallerLineNumber] int line = -1) : base(path, line) { }
+            }
+            """;
+        string code = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute : IntermediateAttribute
+            {
+                public [|MyTestMethodAttribute|]() : base({{arguments}}) { }
+            }
+
+            {{intermediate}}
+            """;
+        string fixedCode = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute : IntermediateAttribute
+            {
+                public MyTestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base({{fixedArguments}}) { }
+            }
+
+            {{intermediate}}
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenTestMethodAttribute_NoDiagnostic()
     {
         string code = """
@@ -788,6 +828,39 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
                 {
                 }
             }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    [DataRow("", "", DisplayName = "PartialPrimaryWithoutBaseList")]
+    [DataRow(" : IDisposable", ", IDisposable", DisplayName = "PartialPrimaryWithInterface")]
+    public async Task WhenBaseClassIsOnAnotherPartialDeclaration_FixAddsBaseInitializer(string baseList, string interfaces)
+    {
+        string code = $$"""
+            using System;
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public partial class [|MyTestMethodAttribute|](){{baseList}}
+            {
+                public void Dispose() { }
+            }
+
+            public partial class MyTestMethodAttribute : TestMethodAttribute;
+            """;
+        string fixedCode = $$"""
+            using System;
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public partial class MyTestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : TestMethodAttribute(callerFilePath, callerLineNumber){{interfaces}}
+            {
+                public void Dispose() { }
+            }
+
+            public partial class MyTestMethodAttribute : TestMethodAttribute;
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
