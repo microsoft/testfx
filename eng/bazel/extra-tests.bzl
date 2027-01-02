@@ -24,7 +24,7 @@ def extra_unit_tests():
             "test/Utilities/EmbeddedSerializerTestsBase.cs",
             "test/Utilities/EmbeddedTargetFrameworkParserTestsBase.cs",
         ],
-        defines = ["TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED"],
+        defines = ["TESTFX_CRASHDUMP_IGNORE_UNSUPPORTED", "TESTFX_MSBUILD_CHILD_PROBES"],
         usings = ["Microsoft.VisualStudio.TestTools.UnitTesting.Combinatorial"],
         generate_documentation_file = False,
         appsetting_files = native.glob([directory + "/Properties/*.json"]),

@@ -16,7 +16,8 @@ namespace Microsoft.Testing.Platform.MSBuild.UnitTests;
 public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
 {
     private const BindingFlags InstanceMethods = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-    private const string ChildProcessEnvironmentVariable = "MTP_LINKED_SYSTEM_TASK_CHILD";
+    internal const string RunLongRunningFaultChildArgument = "--run-long-running-fault-child";
+    private const string WorkerFaultMarker = "UNHANDLED_WORKER_TASK_FAULTED";
 
     [TestMethod]
     public async Task WriteMessage_FramesTheResponseAndReadsFragmentedInputAsync()
@@ -152,12 +153,6 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
     [ResourceLock(WellKnownResources.EnvironmentVariables, Mode = ResourceAccessMode.Read)]
     public async Task RunLongRunning_PropagatesCallbackFaultAsUnhandledInChildProcessAsync()
     {
-        if (Environment.GetEnvironmentVariable(ChildProcessEnvironmentVariable) == "1")
-        {
-            await RunLongRunningFaultChildAsync();
-            return;
-        }
-
         string processPath = Environment.ProcessPath ?? throw new InvalidOperationException("The current process path is unavailable.");
         ProcessStartInfo startInfo = new(processPath)
         {
@@ -176,9 +171,7 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
             startInfo.ArgumentList.Add(Assembly.GetExecutingAssembly().Location);
         }
 
-        startInfo.ArgumentList.Add("--filter");
-        startInfo.ArgumentList.Add($"FullyQualifiedName~{nameof(LinkedNamedPipeProtocolTests)}.{nameof(RunLongRunning_PropagatesCallbackFaultAsUnhandledInChildProcessAsync)}");
-        startInfo.Environment[ChildProcessEnvironmentVariable] = "1";
+        startInfo.ArgumentList.Add(RunLongRunningFaultChildArgument);
 
         using Process child = Process.Start(startInfo) ?? throw new InvalidOperationException("The child test process did not start.");
         using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(20));
@@ -205,29 +198,36 @@ public sealed class LinkedNamedPipeProtocolTests(TestContext testContext)
             }
         }
 
-        string output = (await standardOutput) + (await standardError);
+        string error = await standardError;
+        string output = (await standardOutput) + error;
         Assert.AreNotEqual(0, child.ExitCode, output);
-        Assert.Contains("UNHANDLED_WORKER_TASK_FAULTED=True", output);
+        Assert.Contains($"{WorkerFaultMarker}=True", error.Split('\n').Select(line => line.TrimEnd('\r')), output);
     }
 
-    private static async Task RunLongRunningFaultChildAsync()
+    internal static async Task RunLongRunningFaultChildAsync()
     {
+        var started = new TaskCompletionSource<Thread>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var failure = new InvalidOperationException("Expected child-process worker failure.");
         Task? workerTask = null;
-        AppDomain.CurrentDomain.UnhandledException += (_, _) =>
-            Console.Error.WriteLine($"UNHANDLED_WORKER_TASK_FAULTED={workerTask?.IsFaulted}");
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            Console.Error.WriteLine($"{WorkerFaultMarker}={args.IsTerminating && ReferenceEquals(args.ExceptionObject, failure) && ReferenceEquals(workerTask?.Exception?.InnerException, failure)}");
 
         workerTask = new SystemTask().RunLongRunning(
             async () =>
             {
+                started.SetResult(Thread.CurrentThread);
                 await release.Task.ConfigureAwait(false);
-                throw new InvalidOperationException("Expected child-process worker failure.");
+                throw failure;
             },
             "Failing child worker",
             CancellationToken.None);
 
+        Thread worker = await started.Task;
         release.SetResult();
-        await workerTask;
+
+        // Keep the process alive until the worker rethrows. Awaiting the faulted task can exit before the event fires.
+        worker.Join();
     }
 
     private static void DisposeClientStream(IDisposable client)
