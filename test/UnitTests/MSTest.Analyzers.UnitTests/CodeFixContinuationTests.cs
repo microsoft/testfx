@@ -270,13 +270,115 @@ public sealed class CodeFixContinuationTests
     }
 
     [TestMethod]
-    public async Task CallerInfo_InitializerWithoutCanonicalIdentifier_PreservesArguments()
+    public async Task CallerInfo_InitializerWithoutCanonicalIdentifier_PassesMissingArgumentPositionally()
     {
+        // The existing named argument keeps its non-canonical expression, and the new file path parameter
+        // is passed at its own position before it.
         string source = CallerInfoSource("[CallerLineNumber] int line = -1", " : base(callerLineNumber: line)");
-        string expected = CallerInfoSource("[CallerFilePath] string callerFilePath = \"\", [CallerLineNumber] int line = -1", " : base(callerLineNumber: line)");
+        string expected = CallerInfoSource("[CallerFilePath] string callerFilePath = \"\", [CallerLineNumber] int line = -1", " : base(callerFilePath, callerLineNumber: line)");
         await VerifyFixAsync(source, expected, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer(), new TestMethodAttributeShouldPropagateSourceInformationFixer(),
             "MSTEST0057", DiagnosticSeverity.Warning, "CustomTestMethodAttribute",
             "TestMethodAttribute derived class 'CustomTestMethodAttribute' should add CallerFilePath and CallerLineNumber parameters to its constructor");
+    }
+
+    [TestMethod]
+    [DataRow(
+        "[CallerFilePath] string file = \"\"", "file", "\"x\"",
+        "[CallerFilePath] string file = \"\", [CallerLineNumber] int callerLineNumber = -1", "file, callerLineNumber",
+        DisplayName = "InsertLineAfterFile")]
+    [DataRow(
+        "[CallerLineNumber] int line = -1", "callerLineNumber: line", "12",
+        "[CallerFilePath] string callerFilePath = \"\", [CallerLineNumber] int line = -1", "callerFilePath, callerLineNumber: line",
+        DisplayName = "InsertFileBeforeLine")]
+    public async Task CallerInfo_FixAllPreservesTrailingPositionalArgument(
+        string parameter, string baseArgument, string argument, string fixedParameters, string fixedBaseArguments)
+    {
+        string source = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public MyTestMethodAttribute(int id, {{parameter}}, int tag = 0) : base({{baseArgument}}) { }
+                public MyTestMethodAttribute() : this(7, {{argument}}, 42) { }
+            }
+            """;
+
+        string expected = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class MyTestMethodAttribute : TestMethodAttribute
+            {
+                public MyTestMethodAttribute(int id, {{fixedParameters}}, int tag = 0) : base({{fixedBaseArguments}}) { }
+                public MyTestMethodAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : this(7, callerFilePath, callerLineNumber, 42) { }
+            }
+            """;
+
+        // Only Fix All sees the original argument bindings and both signatures in one operation.
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
+        Assert.HasCount(2, diagnostics);
+        var fixer = new TestMethodAttributeShouldPropagateSourceInformationFixer();
+        var context = new FixAllContext(document, fixer, FixAllScope.Document, nameof(TestMethodAttributeShouldPropagateSourceInformationFixer),
+            fixer.FixableDiagnosticIds, new SnapshotDiagnosticProvider(diagnostics), CancellationToken.None);
+        CodeAction action = (await fixer.GetFixAllProvider().GetFixAsync(context))!;
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(await AnalyzerContinuationTestHelpers.ApplyAsync(document, action), expected);
+    }
+
+    [TestMethod]
+    [DataRow(FixAllScope.Document, "42")]
+    [DataRow(FixAllScope.Project, "42, callerFilePath, callerLineNumber")]
+    [DataRow(FixAllScope.Solution, "42, callerFilePath, callerLineNumber")]
+    public async Task CallerInfo_FixAllForwardsOnlyWhenBaseDocumentIsInScope(FixAllScope scope, string expectedArguments)
+    {
+        const string derivedSource = """
+            using System.Runtime.CompilerServices;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute() : base(42) { }
+            }
+            """;
+        const string baseSource = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute(int id) : base() { }
+            }
+            """;
+
+        using var workspace = new AdhocWorkspace();
+        Document derived = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, derivedSource);
+        Document baseDocument = derived.Project.AddDocument("Base.cs", baseSource);
+        derived = baseDocument.Project.GetDocument(derived.Id)!;
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(derived, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
+        Assert.HasCount(2, diagnostics);
+        var fixer = new TestMethodAttributeShouldPropagateSourceInformationFixer();
+        var context = new FixAllContext(derived, fixer, scope, nameof(TestMethodAttributeShouldPropagateSourceInformationFixer),
+            fixer.FixableDiagnosticIds, new SnapshotDiagnosticProvider(diagnostics), CancellationToken.None);
+        CodeAction action = (await fixer.GetFixAllProvider().GetFixAsync(context))!;
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(derived, action);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, $$"""
+            using System.Runtime.CompilerServices;
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base({{expectedArguments}}) { }
+            }
+            """);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed.Project.GetDocument(baseDocument.Id)!, scope == FixAllScope.Document ? baseSource : """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute(int id, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+            """);
     }
 
     [TestMethod]
@@ -688,8 +790,11 @@ public sealed class CodeFixContinuationTests
 
     private sealed class SnapshotDiagnosticProvider(ImmutableArray<Diagnostic> diagnostics) : FixAllContext.DiagnosticProvider
     {
-        public override Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken)
-            => Task.FromResult<IEnumerable<Diagnostic>>(diagnostics);
+        public override async Task<IEnumerable<Diagnostic>> GetDocumentDiagnosticsAsync(Document document, CancellationToken cancellationToken)
+        {
+            SyntaxTree? tree = await document.GetSyntaxTreeAsync(cancellationToken);
+            return diagnostics.Where(diagnostic => diagnostic.Location.SourceTree == tree);
+        }
 
         public override Task<IEnumerable<Diagnostic>> GetProjectDiagnosticsAsync(Project project, CancellationToken cancellationToken)
             => Task.FromResult<IEnumerable<Diagnostic>>([]);
