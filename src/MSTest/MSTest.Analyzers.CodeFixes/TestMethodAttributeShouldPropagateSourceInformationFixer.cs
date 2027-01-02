@@ -163,13 +163,14 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             && ((update.AddedCallerFilePath && token.ValueText == CallerFilePathParameterName)
                 || (update.AddedCallerLineNumber && token.ValueText == CallerLineNumberParameterName));
 
-        // A bare member reference can silently rebind to the new parameter even when the code still compiles.
+        // A bare member or the qualifier in Type.Member can bind to the new parameter instead.
         bool WouldShadowMember(IdentifierNameSyntax name)
         {
             SemanticModel nameModel = name.SyntaxTree == model.SyntaxTree ? model : model.Compilation.GetSemanticModel(name.SyntaxTree);
             return name.Parent is not (MemberBindingExpressionSyntax or NameColonSyntax or NameEqualsSyntax)
                 && (name.Parent is not MemberAccessExpressionSyntax access || access.Name != name)
-                && nameModel.GetSymbolInfo(name, cancellationToken).Symbol is IFieldSymbol or IPropertySymbol or IEventSymbol or IMethodSymbol;
+                && !SyntaxFacts.IsInNamespaceOrTypeContext(name)
+                && nameModel.GetSymbolInfo(name, cancellationToken).Symbol is IFieldSymbol or IPropertySymbol or IEventSymbol or IMethodSymbol or INamespaceOrTypeSymbol;
         }
     }
 
@@ -218,8 +219,8 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
     private static async Task<bool> CouldAffectOtherCallsAsync(IMethodSymbol target, ConstructorUpdate update, SyntaxNode caller, Project project, CancellationToken cancellationToken)
     {
-        if (target is { DeclaredAccessibility: Accessibility.Public, Parameters.IsEmpty: true }
-            && await RequiresParameterlessConstructorAsync(target.ContainingType, project, cancellationToken).ConfigureAwait(false))
+        if (target.Parameters.IsEmpty && !target.ContainingType.IsAbstract
+            && await RequiresParameterlessConstructorAsync(target, project, cancellationToken).ConfigureAwait(false))
         {
             return true;
         }
@@ -254,10 +255,12 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
             .Any(declaration => declaration != caller && (declaration is null || GetInitializer(declaration) is null));
     }
 
-    private static async Task<bool> RequiresParameterlessConstructorAsync(INamedTypeSymbol type, Project project, CancellationToken cancellationToken)
+    private static async Task<bool> RequiresParameterlessConstructorAsync(IMethodSymbol constructor, Project project, CancellationToken cancellationToken)
     {
         // Inference from a factory result can require new() in a document that never names the type.
         // Limit the search to compilations that can consume it.
+        bool isPublic = constructor.DeclaredAccessibility == Accessibility.Public;
+        INamedTypeSymbol type = constructor.ContainingType.OriginalDefinition;
         ProjectDependencyGraph graph = project.Solution.GetProjectDependencyGraph();
         foreach (ProjectId id in graph.GetProjectsThatTransitivelyDependOnThisProject(project.Id).Prepend(project.Id))
         {
@@ -267,13 +270,13 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 continue;
             }
 
-            foreach (INamedTypeSymbol candidate in SymbolFinder.FindSimilarSymbols(type.OriginalDefinition, compilation, cancellationToken))
+            foreach (INamedTypeSymbol candidate in SymbolFinder.FindSimilarSymbols(type, compilation, cancellationToken))
             {
                 foreach (SyntaxTree tree in compilation.SyntaxTrees)
                 {
                     SyntaxNode root = await tree.GetRootAsync(cancellationToken).ConfigureAwait(false);
                     SemanticModel model = compilation.GetSemanticModel(tree);
-                    if (root.DescendantNodes().Where(node => node is GenericNameSyntax or InvocationExpressionSyntax)
+                    if (root.DescendantNodes().OfType<ExpressionSyntax>().Where(IsCandidate)
                         .Any(node => RequiresParameterlessConstructor(node, model, candidate, cancellationToken)))
                     {
                         return true;
@@ -283,6 +286,19 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         }
 
         return false;
+
+        bool IsCandidate(ExpressionSyntax expression) => expression switch
+        {
+            // Only reflection can require a nonpublic constructor; new() always requires a public one.
+            InvocationExpressionSyntax call => isPublic
+                || (call.ArgumentList.Arguments.Count >= 2 && call.Expression.GetLastToken().ValueText == nameof(Activator.CreateInstance)),
+            GenericNameSyntax => isPublic,
+            // Delegate conversions can infer constrained type arguments without an invocation or type argument list.
+            IdentifierNameSyntax or MemberAccessExpressionSyntax => isPublic
+                && expression.Parent is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax)
+                && !SyntaxFacts.IsInNamespaceOrTypeContext(expression),
+            _ => false,
+        };
     }
 
     private static bool RequiresParameterlessConstructor(SyntaxNode node, SemanticModel model, INamedTypeSymbol type, CancellationToken cancellationToken)
@@ -293,13 +309,29 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
                 when SymbolEqualityComparer.Default.Equals(method.ContainingType, model.Compilation.GetTypeByMetadataName("System.Activator"))
                 => method.TypeArguments.Any(IsTarget)
                     || (node is InvocationExpressionSyntax && model.GetOperation(node, cancellationToken) is IInvocationOperation invocation
-                        && invocation.Arguments.Any(argument => argument is { Parameter.Ordinal: 0, Value: ITypeOfOperation typeOf } && IsTarget(typeOf.TypeOperand))),
+                        && invocation.Arguments.Any(argument => argument.Parameter is { Ordinal: 0, Type.Name: nameof(Type) } && ActivatesTarget(argument.Value))),
             IMethodSymbol { IsGenericMethod: true } method => RequiresConstructor(method.TypeParameters, method.TypeArguments),
             INamedTypeSymbol namedType => RequiresConstructor(namedType.TypeParameters, namedType.TypeArguments),
             _ => false,
         };
 
         bool IsTarget(ITypeSymbol argument) => SymbolEqualityComparer.Default.Equals(argument.OriginalDefinition, type);
+
+        bool ActivatesTarget(IOperation value)
+        {
+            if (value is ILocalReferenceOperation { Local: { } local })
+            {
+                // An initializer only rules out the target when the local isn't subsequently reassigned.
+                return local.DeclaringSyntaxReferences is not [var reference]
+                    || reference.GetSyntax(cancellationToken) is not VariableDeclaratorSyntax { Initializer.Value: { } initializer, Parent.Parent: LocalDeclarationStatementSyntax statement }
+                    || model.GetOperation(initializer, cancellationToken) is not ITypeOfOperation other
+                    || IsTarget(other.TypeOperand)
+                    || model.AnalyzeDataFlow(statement) is not { Succeeded: true } flow
+                    || flow.WrittenOutside.Contains(local, SymbolEqualityComparer.Default);
+            }
+
+            return value is ITypeOfOperation typeOf && IsTarget(typeOf.TypeOperand);
+        }
 
         bool RequiresConstructor(ImmutableArray<ITypeParameterSymbol> parameters, ImmutableArray<ITypeSymbol> arguments)
             => parameters.Any(parameter => parameter.HasConstructorConstraint && IsTarget(arguments[parameter.Ordinal]));
