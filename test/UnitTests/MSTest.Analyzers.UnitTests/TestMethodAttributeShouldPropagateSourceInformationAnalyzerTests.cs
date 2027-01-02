@@ -1256,7 +1256,80 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             }
             """;
 
-        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, "BaseAttribute");
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, "BaseAttribute");
+    }
+
+    [TestMethod]
+    public async Task WhenBaseHasParams_SingleFixPreservesExpandedArguments()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute(params int[] values) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, "1, 2", "1, 2", "BaseAttribute");
+    }
+
+    [TestMethod]
+    [DataRow("1")]
+    [DataRow("n: 1")]
+    public async Task WhenBaseOverloadDiffersByParameterName_SingleFixAvoidsSignatureCollision(string arguments)
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute(int n) { }
+                protected BaseAttribute(int id, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1) : base(file, line) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, arguments, arguments, "BaseAttribute");
+    }
+
+    [TestMethod]
+    public async Task WhenSiblingPassesTrailingArgument_SingleFixPreservesItsBinding()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute(int n, [CallerFilePath] string file = "", bool tag = false) : base(file) { }
+            }
+
+            public class SiblingAttribute : BaseAttribute
+            {
+                public SiblingAttribute([CallerFilePath] string file = "", [CallerLineNumber] int line = -1) : base(1, file, true) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, "1", "1, callerFilePath", "BaseAttribute");
+    }
+
+    [TestMethod]
+    public async Task WhenImplicitBaseCallsGrandparentWithOptionalPrefix_SingleFixForwardsByName()
+    {
+        const string grandparent = """
+            public class GrandAttribute : TestMethodAttribute
+            {
+                protected GrandAttribute(int n = 0, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1) : base(file, line) { }
+            }
+            """;
+        const string baseType = $$"""
+            {{grandparent}}
+
+            public class BaseAttribute : GrandAttribute { }
+            """;
+        const string fixedBaseType = $$"""
+            {{grandparent}}
+
+            public class BaseAttribute : GrandAttribute
+            {
+                public BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(file: callerFilePath, line: callerLineNumber) { }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber");
     }
 
     [TestMethod]
@@ -1281,10 +1354,10 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             }
             """;
 
-        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, "callerFilePath, callerLineNumber");
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber");
     }
 
-    private static async Task VerifyDerivedConstructorFixAsync(string baseType, string fixedBaseType, string fixedArguments, params string[] remainingConstructors)
+    private static async Task VerifyDerivedConstructorFixAsync(string baseType, string fixedBaseType, string arguments, string fixedArguments, params string[] remainingConstructors)
     {
         string code = $$"""
             using System.Runtime.CompilerServices;
@@ -1294,7 +1367,7 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
 
             public class DerivedAttribute : BaseAttribute
             {
-                public DerivedAttribute() : base() { }
+                public DerivedAttribute() : base({{arguments}}) { }
             }
             """;
         using var workspace = new AdhocWorkspace();
