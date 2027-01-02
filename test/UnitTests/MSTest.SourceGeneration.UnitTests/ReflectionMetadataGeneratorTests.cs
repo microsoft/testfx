@@ -511,6 +511,7 @@ public sealed class ReflectionMetadataGeneratorTests
     public void Generator_SkipsTestMethodsWithFunctionPointerParameters()
     {
         const string userCode = """
+            using System.Collections.Generic;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
             namespace Sample
@@ -528,6 +529,15 @@ public sealed class ReflectionMetadataGeneratorTests
                     public void FunctionPointerArrayParam(delegate*<int, void>[] p) { }
 
                     [TestMethod]
+                    public void GenericFunctionPointerParam(List<delegate*<void>[]> p) { }
+
+                    [TestMethod]
+                    public void NestedFunctionPointerParam(List<delegate*<void>[]>.Enumerator p) { }
+
+                    [TestMethod]
+                    public void GenericParam(List<int[]> p) { }
+
+                    [TestMethod]
                     public void PointerArrayParam(int*[] p) { }
 
                     [TestMethod]
@@ -541,13 +551,18 @@ public sealed class ReflectionMetadataGeneratorTests
             .Where(d => d.Severity == DiagnosticSeverity.Error)
             .Should().BeEmpty("a function-pointer signature cannot be named with the generated typeof(...) format");
 
-        string generated = outputCompilation.SyntaxTrees.Last().ToString();
+        string generated = NormalizeNewlines(outputCompilation.SyntaxTrees.Last().ToString());
+        const string expectedTypeMethodsBlock = """
+                        [typeof(global::Sample.Tests)] = new MethodInfo[]
+                        {
+                            ResolveMethod(typeof(global::Sample.Tests), "PointerParam", new Type[] { typeof(global::System.Int32*) }),
+                            ResolveMethod(typeof(global::Sample.Tests), "GenericParam", new Type[] { typeof(global::System.Collections.Generic.List<global::System.Int32[]>) }),
+                            ResolveMethod(typeof(global::Sample.Tests), "PointerArrayParam", new Type[] { typeof(global::System.Int32*[]) }),
+                            ResolveMethod(typeof(global::Sample.Tests), "Normal", new Type[] { typeof(global::System.Int32) }),
+                        },
+        """;
 
-        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"Normal\", new Type[] { typeof(global::System.Int32) })");
-        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"PointerParam\", new Type[] { typeof(global::System.Int32*) })");
-        generated.Should().Contain("ResolveMethod(typeof(global::Sample.Tests), \"PointerArrayParam\", new Type[] { typeof(global::System.Int32*[]) })");
-        generated.Should().NotContain("\"FunctionPointerParam\"");
-        generated.Should().NotContain("\"FunctionPointerArrayParam\"");
+        generated.Should().Contain(NormalizeNewlines(expectedTypeMethodsBlock));
     }
 
     [TestMethod]

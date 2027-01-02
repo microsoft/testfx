@@ -208,7 +208,7 @@ public sealed class ReflectionMetadataGenerator : IIncrementalGenerator
             IArrayTypeSymbol arrayType => CanBeNamedFromGeneratedCode(arrayType.ElementType, consumingAssembly),
             IPointerTypeSymbol pointerType => CanBeNamedFromGeneratedCode(pointerType.PointedAtType, consumingAssembly),
             IFunctionPointerTypeSymbol => false,
-            INamedTypeSymbol namedType => SymbolReferenceabilityHelper.IsTypeReferenceableFrom(namedType, consumingAssembly),
+            INamedTypeSymbol namedType => SymbolReferenceabilityHelper.IsTypeReferenceableFrom(namedType, consumingAssembly, CanBeNamedFromGeneratedCode),
             _ => true,
         };
 
