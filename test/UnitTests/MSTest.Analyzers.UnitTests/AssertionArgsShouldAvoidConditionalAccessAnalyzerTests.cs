@@ -1152,6 +1152,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     [TestMethod]
     [DataRow("Assert.AreEqual(3, GetText(out var length)?.Length)", DisplayName = "OutVariableReceiver")]
     [DataRow("Assert.AreEqual(3, Text?.Length)", DisplayName = "PropertyReceiver")]
+    [DataRow("Assert.AreEqual(Text.Length, text?.Length)", DisplayName = "EarlierPropertyArgument")]
     [DataRow("Assert.AreEqual(GetText(out _).Length, text?.Length)", DisplayName = "EarlierArgument")]
     [DataRow("Assert.IsTrue(GetText(out _).Length == text?.Length)", DisplayName = "EarlierOperand")]
     public async Task CodeFix_LambdaWithSideEffects_OffersNoAction(string assertion)
@@ -1200,7 +1201,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
     }
 
     [TestMethod]
-    public async Task CodeFix_LambdaWithRegionAroundAssertion_OffersNoAction()
+    public async Task CodeFix_LambdaWithRegionAroundAssertion_PreservesRegionAroundBlock()
     {
         const string code = """
             using System;
@@ -1215,8 +1216,24 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
                     ;
             }
             """;
+        const string fixedCode = """
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-        await VerifyCS.VerifyCodeFixAsync(code, code);
+            public class Fixture
+            {
+                public Action Check(string text) => () =>
+                #region Assertion
+                    {
+                        Assert.IsNotNull(text);
+                        Assert.AreEqual(3, text.Length);
+                    }
+                    #endregion
+                    ;
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
     }
 
     [TestMethod]
@@ -1249,5 +1266,600 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyPreservesLeadingComment()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+                    // Keep this comment.
+                    [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+                {
+                    Assert.IsNotNull(text);
+                    // Keep this comment.
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyKeepsRegionDirectivesBalanced()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+            #region Assertion
+                    [|Assert.AreEqual(3, text?.Length)|]
+            #endregion
+                    ;
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+                #region Assertion
+                    {
+                        Assert.IsNotNull(text);
+                        Assert.AreEqual(3, text.Length);
+                    }
+                    #endregion
+                    ;
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyKeepsConditionalDirectivesAroundTheBlock()
+    {
+        // The directives must wrap the whole block: when FLAG is defined, the block is in the disabled '#else' region
+        // and must disappear entirely with its braces.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+            #if FLAG
+                    Console.WriteLine(text)
+            #else
+                    [|Assert.AreEqual(3, text?.Length)|]
+            #endif
+                    ;
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Check => () =>
+            #if FLAG
+                    Console.WriteLine(text)
+            #else
+                    {
+                        Assert.IsNotNull(text);
+                        Assert.AreEqual(3, text.Length);
+                    }
+            #endif
+                    ;
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenADirectiveIsInsideTheAssertion()
+    {
+        // The new block puts braces around the assertion, and the null check copies the receiver with its leading trivia.
+        // A conditional directive that opens or closes inside the assertion would make one brace conditional and not the
+        // other, so one configuration would not compile. A pragma before the receiver would be applied twice.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action OpensBeforeAndClosesInside => () =>
+            #if FLAG
+                    Assert.AreEqual
+            #else
+                    [|Assert.AreNotEqual
+            #endif
+                    (3, text?.Length)|];
+
+                public Action OpensInsideAndClosesAfter => () => [|Assert.AreEqual(3, text?.Length
+            #if FLAG
+                    )
+            #else
+                    , "message")|]
+            #endif
+                    ;
+
+                public Action PragmaBeforeTheReceiver => () => [|Assert.AreEqual(3,
+            #pragma warning disable CS0618
+                    text?.Length
+            #pragma warning restore CS0618
+                    )|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_FixAllSkipsLambdaExpressionBodyWhenAConditionalDirectiveIsInsideTheAssertion()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Unsupported => () =>
+            #if FLAG
+                    Assert.AreEqual
+            #else
+                    [|Assert.AreNotEqual
+            #endif
+                    (3, text?.Length)|];
+
+                public Action Supported => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Action Unsupported => () =>
+            #if FLAG
+                    Assert.AreEqual
+            #else
+                    Assert.AreNotEqual
+            #endif
+                    (3, text?.Length);
+
+                public Action Supported => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code, FixedCode = fixedCode };
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithSpan(13, 9, 15, 26));
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenTheLambdaIsAnExpressionTree()
+    {
+        // A lambda that is converted to an expression tree cannot have a statement body (CS0834), so the rewrite would
+        // replace the null-propagating operator error (CS8072) with another compiler error. The conversion is semantic:
+        // the target type can come from a parameter, from one of the non-generic base types, or from an enclosing lambda.
+        // An expression tree cannot use optional arguments (CS0854), so the assertions pass them explicitly.
+        const string code = """
+            #nullable enable
+            using System;
+            using System.Linq.Expressions;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                private static void Use(Expression<Action> expression)
+                {
+                }
+
+                public Expression<Action> Generic => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public LambdaExpression NonGenericBase => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public Expression NonGenericRoot => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public void PassedAsArgument() => Use(() => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|]);
+
+                public Expression<Func<Action>> Nested => () => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_FixAllSkipsLambdaExpressionBodyWhenTheLambdaIsAnExpressionTree()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using System.Linq.Expressions;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Expression<Action> Unsupported => () => [|Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|];
+
+                public Action Supported => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using System.Linq.Expressions;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                public Expression<Action> Unsupported => () => {|#0:Assert.AreEqual<int?>(3, {|CS8072:text?.Length|}, "", "", "")|};
+
+                public Action Supported => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code, FixedCode = fixedCode };
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithLocation(0));
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenAssertionDeclaresVariable()
+    {
+        // The null check is added before the assertion in the same block, so a variable declared by the assertion
+        // would be declared twice (CS0128) or used by the check before its declaration (CS0841).
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+                private object? value = "abc";
+
+                private static string? GetText(out int length)
+                {
+                    length = 3;
+                    return "abc";
+                }
+
+                private static int Parse(string input, out int number)
+                {
+                    number = input.Length;
+                    return number;
+                }
+
+                private static string? Get(int number) => number > 0 ? "abc" : null;
+
+                public Action OutVariable => () => [|Assert.AreEqual(3, GetText(out var length)?.Length)|];
+
+                public Action PatternVariable => () => [|Assert.AreEqual(3, (value is string s ? s : null)?.Length)|];
+
+                public Action VariableReadByReceiver => () => [|Assert.AreEqual(Parse("1", out var number), Get(number)?.Length)|];
+
+                public Action VariableDeclaredByOtherAccess => () => [|Assert.AreEqual(text?.Length, GetText(out var length)?.Length)|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_FixAllSkipsLambdaExpressionBodyWhenAssertionDeclaresVariable()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                private static string? GetText(out int length)
+                {
+                    length = 3;
+                    return "abc";
+                }
+
+                public Action Unsupported => () => [|Assert.AreEqual(3, GetText(out var length)?.Length)|];
+
+                public Action Supported => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text = "abc";
+
+                private static string? GetText(out int length)
+                {
+                    length = 3;
+                    return "abc";
+                }
+
+                public Action Unsupported => () => Assert.AreEqual(3, GetText(out var length)?.Length);
+
+                public Action Supported => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code, FixedCode = fixedCode };
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithSpan(15, 40, 15, 91));
+        await test.RunAsync(CancellationToken.None);
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenReceiverHasSideEffects()
+    {
+        // The null check evaluates the receiver a second time, so a receiver that can produce a different value or
+        // instance on each evaluation would make the fixed assertion behave differently.
+        const string code = """
+            #nullable enable
+            using System;
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Box
+            {
+                public string? Text { get; set; } = "abc";
+            }
+
+            public class Fixture
+            {
+                private int calls;
+                private string? text = "abc";
+                private readonly Task<string?> pending = Task.FromResult<string?>("abc");
+
+                private string? Next() => calls++ == 0 ? "abc" : null;
+
+                public Action InvocationReceiver => () => [|Assert.AreEqual(3, Next()?.Length)|];
+
+                public Action CreationReceiver => () => [|Assert.AreEqual(3, new Box().Text?.Length)|];
+
+                public Action AssignmentReceiver => () => [|Assert.AreEqual(3, (text = "abc")?.Length)|];
+
+                public Func<Task> AwaitReceiver => async () => [|Assert.AreEqual(3, (await pending)?.Length)|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsNotOfferedWhenEarlierArgumentHasSideEffects()
+    {
+        // The null check runs before every argument of the assertion, so an argument that runs before the receiver and
+        // changes it (here by initializing it) would no longer be observed by the check.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private int counter;
+                private string? text;
+
+                private int InitializeText()
+                {
+                    text = "abc";
+                    return 3;
+                }
+
+                public Action EarlierInvocation => () => [|Assert.AreEqual(InitializeText(), text?.Length)|];
+
+                public Action EarlierIncrement => () => [|Assert.AreEqual(counter++, text?.Length)|];
+
+                public Action EarlierInSameArgument => () => [|Assert.IsTrue(InitializeText() > text?.Length)|];
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = code }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_LambdaExpressionBodyIsOfferedWhenOperandsAroundTheReceiverHaveNoSideEffects()
+    {
+        // Member accesses and 'nameof' run no user code before the receiver, and an argument after the receiver keeps
+        // its position relative to it.
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private readonly string expected = "abc";
+                private string? text = "abc";
+
+                private static int Compute() => 3;
+
+                public Action EarlierMemberAccess => () => [|Assert.AreEqual(expected.Length, text?.Length)|];
+
+                public Action EarlierNameof => () => [|Assert.AreEqual(nameof(text), text?.ToString())|];
+
+                public Action QualifiedReceiver => () => [|Assert.AreEqual(3, this.text?.Length)|];
+
+                public Action LaterInvocation => () => [|Assert.AreEqual(text?.Length, Compute())|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private readonly string expected = "abc";
+                private string? text = "abc";
+
+                private static int Compute() => 3;
+
+                public Action EarlierMemberAccess => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(expected.Length, text.Length);
+                };
+
+                public Action EarlierNameof => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(nameof(text), text.ToString());
+                };
+
+                public Action QualifiedReceiver => () =>
+                {
+                    Assert.IsNotNull(this.text);
+                    Assert.AreEqual(3, this.text.Length);
+                };
+
+                public Action LaterInvocation => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(text.Length, Compute());
+                };
+            }
+            """;
+
+        await new VerifyCS.Test { TestCode = code, FixedCode = fixedCode }.RunAsync();
+    }
+
+    [TestMethod]
+    public async Task CodeFix_FixAllSkipsLambdaExpressionBodyWhenEvaluationWouldChange()
+    {
+        const string code = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text;
+
+                private string? Next() => text;
+
+                private int InitializeText()
+                {
+                    text = "abc";
+                    return 3;
+                }
+
+                public Action ImpureReceiver => () => [|Assert.AreEqual(3, Next()?.Length)|];
+
+                public Action ImpureEarlierArgument => () => [|Assert.AreEqual(InitializeText(), text?.Length)|];
+
+                public Action Supported => () => [|Assert.AreEqual(3, text?.Length)|];
+            }
+            """;
+        const string fixedCode = """
+            #nullable enable
+            using System;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class Fixture
+            {
+                private string? text;
+
+                private string? Next() => text;
+
+                private int InitializeText()
+                {
+                    text = "abc";
+                    return 3;
+                }
+
+                public Action ImpureReceiver => () => Assert.AreEqual(3, Next()?.Length);
+
+                public Action ImpureEarlierArgument => () => Assert.AreEqual(InitializeText(), text?.Length);
+
+                public Action Supported => () =>
+                {
+                    Assert.IsNotNull(text);
+                    Assert.AreEqual(3, text.Length);
+                };
+            }
+            """;
+
+        var test = new VerifyCS.Test { TestCode = code, FixedCode = fixedCode };
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithSpan(17, 43, 17, 77));
+        test.FixedState.ExpectedDiagnostics.Add(VerifyCS.DiagnosticIgnoringAdditionalLocations().WithSpan(19, 50, 19, 97));
+        await test.RunAsync(CancellationToken.None);
     }
 }

@@ -61,7 +61,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                 SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
                 if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
                     assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
-                    !CanRewriteLambda(invocationExpressionSyntax, conditionalAccessExpressionSyntax, editor.SemanticModel, fixAllContext.CancellationToken))
+                    !IsFixSupported(editor.SemanticModel, invocationExpressionSyntax, conditionalAccessExpressionSyntax, fixAllContext.CancellationToken))
                 {
                     continue;
                 }
@@ -88,20 +88,16 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
     {
         // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
         SyntaxNode root = await context.Document.GetRequiredSyntaxRootAsync(context.CancellationToken).ConfigureAwait(false);
+        // Stryker disable once Boolean : ConfigureAwait only changes which context resumes the continuation; the fix result is identical.
+        SemanticModel semanticModel = await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false);
         Diagnostic diagnostic = context.Diagnostics[0];
 
         SyntaxNode conditionalAccess = root.FindNode(diagnostic.AdditionalLocations[0].SourceSpan, getInnermostNodeForTie: true);
         // Stryker disable once Boolean : the diagnostic span is an invocation statement expression, and no ancestor or descendant node shares that exact span.
         SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
         if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
-            assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax)
-        {
-            return;
-        }
-
-        if (invocationExpressionSyntax.Parent is LambdaExpressionSyntax
-            && !CanRewriteLambda(invocationExpressionSyntax, conditionalAccessExpressionSyntax,
-                await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false), context.CancellationToken))
+            assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
+            !IsFixSupported(semanticModel, invocationExpressionSyntax, conditionalAccessExpressionSyntax, context.CancellationToken))
         {
             return;
         }
@@ -109,33 +105,6 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
         context.RegisterCodeFix(
             new SingleFixCodeAction(context.Document, conditionalAccessExpressionSyntax, invocationExpressionSyntax),
             diagnostic);
-    }
-
-    private static bool CanRewriteLambda(InvocationExpressionSyntax invocation, ConditionalAccessExpressionSyntax access, SemanticModel semanticModel, CancellationToken cancellationToken)
-    {
-        if (invocation.Parent is not LambdaExpressionSyntax)
-        {
-            return true;
-        }
-
-        // The guard reads the receiver before the other arguments, then the assertion reads it again.
-        // Do not duplicate a call or getter, move directives, or move the read across side effects.
-        for (ExpressionSyntax current = access; current.Parent is ExpressionSyntax parent; current = parent)
-        {
-            if (parent is BinaryExpressionSyntax binary && binary.Right == current && !IsSimpleRead(binary.Left))
-            {
-                return false;
-            }
-        }
-
-        return !invocation.ContainsDirectives
-            && IsSimpleRead(access.Expression)
-            && invocation.ArgumentList.Arguments.TakeWhile(argument => argument.Span.End <= access.SpanStart)
-                .All(argument => IsSimpleRead(argument.Expression));
-
-        bool IsSimpleRead(ExpressionSyntax expression)
-            => semanticModel.GetOperation(expression, cancellationToken) is { ConstantValue.HasValue: true }
-                or ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation };
     }
 
     private sealed class SingleFixCodeAction : CodeAction
@@ -254,14 +223,26 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                         (node, _) =>
                         {
                             var parentLambda = (LambdaExpressionSyntax)node;
+                            ExpressionSyntax assertion = parentLambda.ExpressionBody!;
+
+                            // A leading directive is closed by the token after the lambda, so it has to stay before the
+                            // whole block. Any other leading trivia stays with the assertion.
+                            SyntaxToken openBrace = SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed);
+                            ExpressionSyntax assertionExpression = assertion.WithoutTrailingTrivia();
+                            if (assertion.GetLeadingTrivia().Any(static trivia => trivia.IsDirective))
+                            {
+                                openBrace = openBrace.WithLeadingTrivia(assertion.GetLeadingTrivia());
+                                assertionExpression = assertionExpression.WithoutLeadingTrivia();
+                            }
+
                             BlockSyntax block = SyntaxFactory.Block(
-                                SyntaxFactory.Token(SyntaxKind.OpenBraceToken).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                openBrace,
                                 SyntaxFactory.List<StatementSyntax>(
                                 [
                                     assertIsNotNull.WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
-                                    SyntaxFactory.ExpressionStatement(parentLambda.ExpressionBody!.WithoutTrailingTrivia()).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                    SyntaxFactory.ExpressionStatement(assertionExpression).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
                                 ]),
-                                SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(parentLambda.ExpressionBody!.GetTrailingTrivia()));
+                                SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(assertion.GetTrailingTrivia()));
                             return parentLambda
                                 .WithExpressionBody(null)
                                 .WithBlock(block)
@@ -301,6 +282,80 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                 if ((methodName?.Identifier.Value as string) == "IsNotNull" &&
                     invocation.ArgumentList.Arguments.Count > 0 &&
                     invocation.ArgumentList.Arguments[0].Expression.IsEquivalentTo(expressionCheckedForNull))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // The lambda rewrite evaluates the receiver in a null check placed before the assertion, and again in the assertion.
+    // The fix is not offered when that would not behave like the original code:
+    // - A variable declared by the assertion would be declared twice when the receiver declares it (CS0128), or be used
+    //   by the check before its declaration when the receiver reads a variable declared by another argument (CS0841).
+    // - An operation that can have side effects and is evaluated before the receiver (an earlier argument), or as part
+    //   of it, would run after the null check, or twice.
+    // - A directive inside the assertion: the rewrite puts braces around the assertion, so a conditional directive that
+    //   opens or closes inside it would make one brace conditional and not the other, and a directive before the
+    //   receiver would be copied into the null check. A directive before the assertion is closed by the token after
+    //   the lambda, which the rewrite keeps outside the block.
+    // - An expression tree: a lambda converted to one, or nested in one, cannot have a statement body (CS0834), so the
+    //   rewrite would replace the unsupported null-propagating operator (CS8072) with another compiler error.
+    private static bool IsFixSupported(SemanticModel semanticModel, InvocationExpressionSyntax assertInvocation, ConditionalAccessExpressionSyntax conditionalAccess, CancellationToken cancellationToken)
+    {
+        if (assertInvocation.Parent is not LambdaExpressionSyntax)
+        {
+            return true;
+        }
+
+        // The leading trivia of the first token is the trivia before the assertion.
+        if (assertInvocation.DescendantTokens().Skip(1).Any(static token => token.LeadingTrivia.Any(static trivia => trivia.IsDirective)))
+        {
+            return false;
+        }
+
+        // The receiver can be the right operand of a comparison, even through parentheses.
+        for (ExpressionSyntax current = conditionalAccess; current.Parent is ExpressionSyntax parent; current = parent)
+        {
+            if (parent is BinaryExpressionSyntax binary && binary.Right == current && !IsSimpleRead(binary.Left))
+            {
+                return false;
+            }
+        }
+
+        return IsSimpleRead(conditionalAccess.Expression)
+            && assertInvocation.ArgumentList.Arguments.TakeWhile(argument => argument.Span.End <= conditionalAccess.SpanStart)
+                .All(argument => IsSimpleRead(argument.Expression))
+            && !assertInvocation.ArgumentList.DescendantNodes().Any(node => node is SingleVariableDesignationSyntax)
+            && !IsInsideExpressionTree(semanticModel, assertInvocation, cancellationToken);
+
+        bool IsSimpleRead(ExpressionSyntax expression)
+        {
+            IOperation? operation = semanticModel.GetOperation(expression, cancellationToken);
+            // String.Length itself runs no user code, but its receiver may still invoke a getter.
+            if (operation is IPropertyReferenceOperation { Property.ContainingType.SpecialType: SpecialType.System_String, Property.Name: nameof(string.Length) } length)
+            {
+                operation = length.Instance;
+            }
+
+            return operation is { ConstantValue.HasValue: true }
+                or ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation };
+        }
+    }
+
+    // A lambda is converted to an expression tree when its target type is Expression<TDelegate>, or its base type
+    // LambdaExpression or Expression. The target type is semantic: it can come from the parameter of a called method.
+    // A lambda nested in a lambda that is converted to an expression tree is converted to one too.
+    private static bool IsInsideExpressionTree(SemanticModel semanticModel, SyntaxNode node, CancellationToken cancellationToken)
+    {
+        INamedTypeSymbol? expressionType = semanticModel.Compilation.GetTypeByMetadataName(WellKnownTypeNames.SystemLinqExpressionsExpression);
+        foreach (LambdaExpressionSyntax lambda in node.Ancestors().OfType<LambdaExpressionSyntax>())
+        {
+            for (ITypeSymbol? type = semanticModel.GetTypeInfo(lambda, cancellationToken).ConvertedType; type is not null; type = type.BaseType)
+            {
+                if (SymbolEqualityComparer.Default.Equals(type, expressionType))
                 {
                     return true;
                 }
