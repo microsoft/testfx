@@ -84,6 +84,7 @@ internal static class WellKnownTypeNames
     public const string SystemIOFile = "System.IO.File";
     public const string SystemIOPath = "System.IO.Path";
     public const string SystemLinqEnumerable = "System.Linq.Enumerable";
+    public const string SystemLinqExpressionsExpression = "System.Linq.Expressions.Expression";
     public const string SystemLinqExpressionsExpression1 = "System.Linq.Expressions.Expression`1";
     public const string SystemLinqIQueryable = "System.Linq.IQueryable";
     public const string SystemOperatingSystem = "System.OperatingSystem";

@@ -565,4 +565,352 @@ public sealed class TypeContainingTestMethodShouldBeATestClassAnalyzerTests
             CodeActionEquivalenceKey = equivalenceKey,
         }.RunAsync();
     }
+
+    [DataRow("readonly struct")]
+    [DataRow("ref struct")]
+    [DataRow("readonly ref struct")]
+    [TestMethod]
+    public async Task WhenStructWithStructOnlyModifiersHasTestMethod_FixDropsModifiersInvalidOnClass(string structKeywords)
+    {
+        // Regression test for https://github.com/microsoft/testfx/issues/13266.
+        string code = $$"""
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public {{structKeywords}} [|TestStruct|]
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public class TestStruct
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenIndentedStructWithConditionalReadonlyModifierAndSymbolDefined_FixKeepsIndentationAndDirectives()
+    {
+        string code = """
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                public
+            #if FLAG
+                readonly
+            #endif
+                partial struct [|TestStruct|]
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                [TestClass]
+                public
+            #if FLAG
+            #endif
+                partial class TestStruct
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenIndentedStructWithConditionalReadonlyModifierAndSymbolNotDefined_FixKeepsIndentationAndDirectives()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                public
+            #if FLAG
+                readonly
+            #endif
+                partial struct [|TestStruct|]
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                [TestClass]
+                public
+            #if FLAG
+                readonly
+            #endif
+                partial class TestStruct
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStructStartsWithConditionalReadonlyModifier_FixKeepsDirectivesBalanced()
+    {
+        string code = """
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            #if FLAG
+            readonly
+            #endif
+            public struct [|TestStruct|]
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            #if FLAG
+            [TestClass]
+            #endif
+            public class TestStruct
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStructOnlyModifierHasLeadingComment_FixKeepsComment()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public
+            // keep
+            readonly struct [|TestStruct|]
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            [TestClass]
+            public
+            // keep
+            class TestStruct
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStructHasLeadingCommentAndModifier_FixDoesNotDuplicateComment()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            // leading comment
+            public struct [|TestStruct|]
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            // leading comment
+            [TestClass]
+            public class TestStruct
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStructKeywordIsPrecededByDirective_FixKeepsDirectivesBalanced()
+    {
+        string code = """
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            #if FLAG
+            public
+            #endif
+            struct [|TestStruct|]
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        string fixedCode = """
+            #define FLAG
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            #if FLAG
+            [TestClass]
+            public
+            #endif
+            class TestStruct
+            {
+                [TestMethod]
+                public void TestMethod1()
+                {
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStructModifierHasTrailingComment_FixKeepsCommentWithoutExtraSpaces()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                public readonly /* keep */ partial struct [|TestStruct|]
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                [TestClass]
+                public /* keep */ partial class TestStruct
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    public async Task WhenStructModifiersAreOnSeparateLines_FixDoesNotStackIndentation()
+    {
+        string code = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                public
+                readonly
+                partial struct [|TestStruct|]
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            namespace MyNamespace
+            {
+                [TestClass]
+                public
+                partial class TestStruct
+                {
+                    [TestMethod]
+                    public void TestMethod1()
+                    {
+                    }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
 }
