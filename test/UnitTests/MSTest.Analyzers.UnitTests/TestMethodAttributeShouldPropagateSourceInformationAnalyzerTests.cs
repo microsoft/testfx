@@ -42,6 +42,46 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    public async Task WhenBaseConstructorIsFixed_FixAllForwardsCallerInfoFromOrdinaryAndPrimaryConstructors()
+    {
+        string code = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public [|BaseAttribute|](int id) : base() { }
+            }
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public [|DerivedAttribute|]() : base(42) { }
+            }
+
+            public class [|PrimaryAttribute|](int value) : BaseAttribute(value);
+            """;
+
+        string fixedCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute(int id, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(42, callerFilePath, callerLineNumber) { }
+            }
+
+            public class PrimaryAttribute(int value, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : BaseAttribute(value, callerFilePath, callerLineNumber);
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
     public async Task WhenDelegatedConstructorIsNotFixed_FixPreservesThisArguments()
     {
         string code = """
