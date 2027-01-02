@@ -106,9 +106,7 @@ internal sealed partial class JsonConfigurationSource
                 }
 
                 // The parsers flatten a JSON null differently ("" or "null"), but both keep the raw "null"
-                // token. Jsonite also trims quote characters from strings, so a quote-only string such as
-                // "\"" flattens to "" on .NET Framework; rejecting every empty flattened value guarantees
-                // no empty value is ever returned, at the cost of rejecting quote-only strings there.
+                // token, which distinguishes it from the literal string "null".
                 if (rejectNullOrEmptyValues
                     && (kvp.Value.Length == 0
                         || (propertyToAllChildren.TryGetValue(kvp.Key, out string? rawEntry)

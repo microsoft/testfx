@@ -4,6 +4,8 @@
 namespace Microsoft.Testing.Platform.Requests;
 
 // Kinds are sorted in precedence order.
+// Note: The property comparisons bind tighter than any other operator, so that P=X&Q=Y is parsed as (P=X)&(Q=Y)
+//       and (!P=X) as !(P=X).
 internal enum OperatorKind
 {
     /// <summary>
@@ -37,16 +39,6 @@ internal enum OperatorKind
     RightParameter,
 
     /// <summary>
-    /// Filter equals operator.
-    /// </summary>
-    FilterEquals,
-
-    /// <summary>
-    /// Filter not equals operator.
-    /// </summary>
-    FilterNotEquals,
-
-    /// <summary>
     /// Operator used for combining multiple filters with a logical OR.
     /// </summary>
     Or,
@@ -60,4 +52,14 @@ internal enum OperatorKind
     /// Operator used to negate an expression.
     /// </summary>
     UnaryNot,
+
+    /// <summary>
+    /// Filter equals operator.
+    /// </summary>
+    FilterEquals,
+
+    /// <summary>
+    /// Filter not equals operator.
+    /// </summary>
+    FilterNotEquals,
 }

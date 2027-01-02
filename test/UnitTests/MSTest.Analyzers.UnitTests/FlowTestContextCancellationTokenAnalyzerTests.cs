@@ -2,6 +2,7 @@
 // Licensed under the MIT license. See LICENSE file in the project root for full license information.
 
 using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CodeActions;
 
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.FlowTestContextCancellationTokenAnalyzer,
@@ -12,6 +13,8 @@ namespace MSTest.Analyzers.Test;
 [TestClass]
 public sealed class FlowTestContextCancellationTokenAnalyzerTests
 {
+    public TestContext TestContext { get; set; } = null!;
+
     [TestMethod]
     public async Task WhenTaskDelayWithoutCancellationToken_Diagnostic()
     {
@@ -1041,12 +1044,10 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
         Assert.IsTrue(rule.IsEnabledByDefault);
     }
 
-    [DataRow("public TestContext TestContext { get; set; }", "TestContext", DisplayName = "PublicProperty")]
-    [DataRow("protected TestContext TestContext { get; set; }", "TestContext", DisplayName = "ProtectedProperty")]
-    [DataRow("protected TestContext TestContext;", "TestContext", DisplayName = "ProtectedField")]
-    [DataRow("protected TestContext @class;", "@class", DisplayName = "VerbatimInheritedField")]
+    [DataRow("public TestContext TestContext { get; set; }", DisplayName = "PublicProperty")]
+    [DataRow("public TestContext TestContext { protected get; set; }", DisplayName = "ProtectedGetter")]
     [TestMethod]
-    public async Task WhenTestContextIsInheritedFromBaseClass_FixUsesInheritedMember(string baseMember, string receiver)
+    public async Task WhenTestContextIsInheritedFromBaseClass_FixUsesInheritedMember(string baseMember)
     {
         // Regression test for https://github.com/microsoft/testfx/issues/13270: adding a TestContext property to the
         // derived class would hide the inherited one (CS0108) and stop MSTest from setting the base class property.
@@ -1085,7 +1086,7 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
                 [TestMethod]
                 public async Task M()
                 {
-                    await Task.Delay(1, {{receiver}}.CancellationToken);
+                    await Task.Delay(1, TestContext.CancellationToken);
                 }
             }
             """;
@@ -1094,11 +1095,90 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
     }
 
     [TestMethod]
-    [DataRow("private TestContext _testContext;", "", DisplayName = "PrivateField")]
-    [DataRow("public TestContext Context { private get; set; }", "", DisplayName = "PrivateGetter")]
-    [DataRow("public TestContext Context { set { } }", "", DisplayName = "WriteOnlyProperty")]
-    [DataRow("public TestContext Context { get; set; }", "public new int Context { get; set; }", DisplayName = "HiddenProperty")]
-    public async Task WhenInheritedTestContextCannotBeRead_FixAddsTestContextPropertyToDerivedClass(string baseMember, string derivedMember)
+    public async Task WhenOnlyEnclosingClassHasTestContext_FixAddsPropertyToNestedTestClass()
+    {
+        string code = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests { }
+
+            public class Outer
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestClass]
+                public class NestedTests : BaseTests
+                {
+                    [TestMethod]
+                    public async Task M() => await [|Task.Delay(1)|];
+                }
+            }
+            """;
+
+        string fixedCode = """
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests { }
+
+            public class Outer
+            {
+                public TestContext TestContext { get; set; }
+
+                [TestClass]
+                public class NestedTests : BaseTests
+                {
+                    [TestMethod]
+                    public async Task M() => await Task.Delay(1, TestContext.CancellationToken);
+
+                    public TestContext TestContext { get; set; }
+                }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [DataRow("protected TestContext TestContext { get; }", "TestContext", DisplayName = "ProtectedProperty")]
+    [DataRow("protected TestContext Context { get; private set; }", "Context", DisplayName = "ConstructorAssignedAutoProperty")]
+    [DataRow("protected readonly TestContext TestContext;", "TestContext", DisplayName = "ProtectedField")]
+    [DataRow("protected readonly TestContext @event;", "@event", DisplayName = "KeywordField")]
+    [TestMethod]
+    public async Task WhenBaseConstructorStoresInjectedContext_FixUsesInheritedMember(string baseMember, string memberName)
+    {
+        string source = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                {{baseMember}}
+                protected BaseTests(TestContext context) => {{memberName}} = context;
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                public DerivedTests(TestContext context) : base(context) { }
+
+                [TestMethod]
+                public async Task M() => await [|Task.Delay(1)|];
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(source, source.Replace("[|Task.Delay(1)|]", $"Task.Delay(1, {memberName}.CancellationToken)"));
+    }
+
+    [DataRow("private TestContext Context;", "", "", DisplayName = "PrivateField")]
+    [DataRow("public TestContext Context { private get; set; }", "", "", DisplayName = "PrivateGetter")]
+    [DataRow("public TestContext Context { set { } }", "", "", DisplayName = "WriteOnlyProperty")]
+    [DataRow("protected TestContext Context { get => null; set { } }", "", "", DisplayName = "NonStoringProperty")]
+    [DataRow("protected TestContext Context;", "", "public new string Context;", DisplayName = "HiddenInTestClass")]
+    [DataRow("protected TestContext Context { get; set; }", "public new string Context { get; set; }", "", DisplayName = "HiddenInIntermediateClass")]
+    [DataRow("protected TestContext Context;", "", "", "{ Context = context; Context = null; }", DisplayName = "OverwrittenAssignment")]
+    [TestMethod]
+    public async Task WhenBaseClassTestContextIsNotUsable_FixAddsTestContextPropertyToDerivedClass(string baseMember, string intermediateMember, string derivedMember, string constructorBody = "=> Context = context;")
     {
         string code = $$"""
             using System.Threading.Tasks;
@@ -1107,12 +1187,21 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
             public abstract class BaseTests
             {
                 {{baseMember}}
+                protected BaseTests(TestContext context) {{constructorBody}}
+            }
+
+            public abstract class IntermediateTests : BaseTests
+            {
+                protected IntermediateTests(TestContext context) : base(context) { }
+                {{intermediateMember}}
             }
 
             [TestClass]
-            public class DerivedTests : BaseTests
+            public class DerivedTests : IntermediateTests
             {
+                public DerivedTests(TestContext context) : base(context) { }
                 {{derivedMember}}
+
                 [TestMethod]
                 public async Task M()
                 {
@@ -1128,12 +1217,21 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
             public abstract class BaseTests
             {
                 {{baseMember}}
+                protected BaseTests(TestContext context) {{constructorBody}}
+            }
+
+            public abstract class IntermediateTests : BaseTests
+            {
+                protected IntermediateTests(TestContext context) : base(context) { }
+                {{intermediateMember}}
             }
 
             [TestClass]
-            public class DerivedTests : BaseTests
+            public class DerivedTests : IntermediateTests
             {
+                public DerivedTests(TestContext context) : base(context) { }
                 {{derivedMember}}
+
                 [TestMethod]
                 public async Task M()
                 {
@@ -1145,5 +1243,106 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
             """;
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [DataRow("protected TestContext TestContext { get; set; }", "public new", DisplayName = "UninitializedProperty")]
+    [DataRow("protected TestContext TestContext;", "public new", DisplayName = "UninitializedField")]
+    [DataRow("public TestContext TestContext { get; private set; }", "public new", DisplayName = "PrivateBaseSetter")]
+    [DataRow("public TestContext TestContext { private get; set; }", "public new", DisplayName = "PrivateBaseGetter")]
+    [DataRow("public TestContext TestContext { set { } }", "public new", DisplayName = "WriteOnlyBaseProperty")]
+    [DataRow("public TestContext Context { get; set; }", "public", DisplayName = "WrongPropertyName")]
+    [TestMethod]
+    public async Task WhenInheritedContextIsNotInjected_FixAddsWritablePublicProperty(string baseMember, string modifiers)
+    {
+        string code = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                {{baseMember}}
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                [TestMethod]
+                public async Task M() => await [|Task.Delay(1)|];
+            }
+            """;
+
+        string fixedCode = $$"""
+            using System.Threading.Tasks;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                {{baseMember}}
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                [TestMethod]
+                public async Task M() => await Task.Delay(1, TestContext.CancellationToken);
+
+                {{modifiers}} TestContext TestContext { get; set; }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [DataRow("protected TestContext TestContext;", DisplayName = "ExecuteWithUninitializedField")]
+    [DataRow("protected TestContext TestContext { get; set; }", DisplayName = "ExecuteWithUninitializedProperty")]
+    [DataRow(
+        "protected TestContext Context { get => null; set { } } protected BaseTests(TestContext context) => Context = context;",
+        "public DerivedTests(TestContext context) : base(context) { }",
+        DisplayName = "ExecuteWithNonStoringProperty")]
+    [TestMethod]
+    public async Task WhenBaseMemberIsUninitialized_FixedMethodReceivesInjectedToken(string baseMember, string derivedConstructor = "")
+    {
+        string source = $$"""
+            using System.Threading;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public abstract class BaseTests
+            {
+                {{baseMember}}
+            }
+
+            [TestClass]
+            public class DerivedTests : BaseTests
+            {
+                {{derivedConstructor}}
+                public CancellationToken? Received { get; private set; }
+                private void Capture(CancellationToken token = default) => Received = token;
+
+                [TestMethod]
+                public void Run() => Capture();
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, source);
+        Diagnostic diagnostic = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.AnalyzeAsync(document, new FlowTestContextCancellationTokenAnalyzer()));
+        CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(document, diagnostic, new FlowTestContextCancellationTokenFixer()));
+        Document fixedDocument = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
+        Compilation compilation = (await fixedDocument.Project.GetCompilationAsync())!;
+#if NETFRAMEWORK
+        // The analyzer harness uses .NET reference assemblies, but the emitted fixture must run on this CLR.
+        compilation = compilation.WithReferences(
+            MetadataReference.CreateFromFile(typeof(object).Assembly.Location),
+            MetadataReference.CreateFromFile(typeof(TestContext).Assembly.Location));
+#endif
+        using var stream = new MemoryStream();
+        Microsoft.CodeAnalysis.Emit.EmitResult result = compilation.Emit(stream);
+        Assert.IsTrue(result.Success, string.Join(Environment.NewLine, result.Diagnostics));
+
+        // Mirror the adapter's constructor and public property injection using this test's live context.
+        Type type = Assembly.Load(stream.ToArray()).GetType("DerivedTests", throwOnError: true)!;
+        object instance = Activator.CreateInstance(type, derivedConstructor.Length == 0 ? [] : [TestContext])!;
+        type.GetProperty(nameof(TestContext))?.SetValue(instance, TestContext);
+        type.GetMethod("Run")!.Invoke(instance, null);
+        Assert.AreEqual(TestContext.CancellationToken, (CancellationToken?)type.GetProperty("Received")!.GetValue(instance));
     }
 }

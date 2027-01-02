@@ -63,41 +63,27 @@ internal sealed partial class StepSummaryWriter
         var encoding = new UTF8Encoding(false);
         int contentByteCount = encoding.GetByteCount(content);
 
-        for (int attempt = 1; ; attempt++)
+        // Another test-host process may currently hold the summary file open for writing; the open is retried so
+        // this assembly's section is appended intact once the holder releases the file.
+        IFileStream stream = await OpenWithRetryAsync(Path, FileMode.Append, FileAccess.Write, FileShare.Read, cancellationToken).ConfigureAwait(false);
+
+        // The exclusive append handle is acquired: from here on we append alone, so any failure is a genuine
+        // write error (not contention) and must not be retried — a partial append followed by a full re-append
+        // would corrupt the summary. Let it propagate to the caller's best-effort warning path.
+        using (stream)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            IFileStream stream;
-            try
+            // A stream that cannot report its length cannot be gated; that only happens in tests, and writing
+            // is the behaviour that matters there.
+            if (stream.Stream.CanSeek && stream.Stream.Length + contentByteCount > maxTotalBytes)
             {
-                stream = _fileSystem.NewFileStream(Path, FileMode.Append, FileAccess.Write, FileShare.Read);
-            }
-            catch (IOException) when (attempt < _maxAttempts)
-            {
-                // Another test-host process currently holds the summary file open for writing. Back off briefly
-                // and retry so this assembly's section is appended intact once the holder releases the file.
-                await Task.Delay(_retryDelay, cancellationToken).ConfigureAwait(false);
-                continue;
+                return false;
             }
 
-            // The exclusive append handle is acquired: from here on we append alone, so any failure is a genuine
-            // write error (not contention) and must not be retried — a partial append followed by a full re-append
-            // would corrupt the summary. Let it propagate to the caller's best-effort warning path.
-            using (stream)
-            {
-                // A stream that cannot report its length cannot be gated; that only happens in tests, and writing
-                // is the behaviour that matters there.
-                if (stream.Stream.CanSeek && stream.Stream.Length + contentByteCount > maxTotalBytes)
-                {
-                    return false;
-                }
-
-                using var writer = new StreamWriter(stream.Stream, encoding);
-                await writer.WriteAsync(content).ConfigureAwait(false);
-            }
-
-            return true;
+            using var writer = new StreamWriter(stream.Stream, encoding);
+            await writer.WriteAsync(content).ConfigureAwait(false);
         }
+
+        return true;
     }
 
     /// <summary>

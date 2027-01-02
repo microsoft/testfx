@@ -12,6 +12,7 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 internal sealed class ClassCleanupManager
 {
     private readonly ConcurrentDictionary<string, int> _remainingTestCountsByClass;
+    private bool _isEndOfAssemblyCleanupClaimed;
 
     public ClassCleanupManager(IEnumerable<UnitTestElement> testsToRun)
     {
@@ -23,6 +24,31 @@ internal sealed class ClassCleanupManager
     }
 
     public bool ShouldRunEndOfAssemblyCleanup => _remainingTestCountsByClass.IsEmpty;
+
+    /// <summary>
+    /// Claims the end-of-assembly cleanup once every class is complete.
+    /// </summary>
+    /// <returns>
+    /// <see langword="true"/> for exactly one caller, the first one to observe that every class is complete;
+    /// <see langword="false"/> while classes remain, and for every later caller.
+    /// </returns>
+    /// <remarks>
+    /// Parallel workers that complete the last classes concurrently can all observe
+    /// <see cref="ShouldRunEndOfAssemblyCleanup"/> as <see langword="true"/>; only the claimant runs the cleanup.
+    /// </remarks>
+    public bool TryClaimEndOfAssemblyCleanup()
+    {
+        lock (_remainingTestCountsByClass)
+        {
+            if (_isEndOfAssemblyCleanupClaimed || !_remainingTestCountsByClass.IsEmpty)
+            {
+                return false;
+            }
+
+            _isEndOfAssemblyCleanupClaimed = true;
+            return true;
+        }
+    }
 
     public void MarkTestComplete(TestMethod testMethod, out bool isLastTestInClass)
     {

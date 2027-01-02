@@ -125,6 +125,12 @@ internal static class TestClassModelBuilder
                             break;
                         }
 
+                        if (TestMemberValidationHelper.HasSignatureThatCannotFlowThroughObject(method))
+                        {
+                            hasUnsupportedTestMethod |= isTestMethod;
+                            break;
+                        }
+
                         methods.Add(BuildMethod(method, consumingAssembly, inheritedAttributes, isTestMethod));
 
                         break;
@@ -140,7 +146,8 @@ internal static class TestClassModelBuilder
 
                         if (!property.IsIndexer
                             && seenPropertyNames.Add(property.Name)
-                            && TestMemberValidationHelper.IsAccessibleFromConsumer(property, consumingAssembly))
+                            && TestMemberValidationHelper.IsAccessibleFromConsumer(property, consumingAssembly)
+                            && !TestMemberValidationHelper.CannotFlowThroughObject(property.Type))
                         {
                             properties.Add(BuildProperty(property, consumingAssembly));
                         }

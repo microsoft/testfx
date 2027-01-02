@@ -1,5 +1,6 @@
 #nullable enable
 abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.GetTargetBuilder(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext) -> Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation.SynchronizedStringBuilder!
+Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ClassCleanupManager.TryClaimEndOfAssemblyCleanup() -> bool
 *REMOVED*abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WriteToTestContext(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext, char value) -> void
 *REMOVED*abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WriteToTestContext(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext, char[]! buffer, int index, int count) -> void
 *REMOVED*abstract Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution.ConsoleRouter.WriteToTestContext(Microsoft.VisualStudio.TestPlatform.MSTestAdapter.PlatformServices.TestContextImplementation! testContext, string? value) -> void

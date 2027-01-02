@@ -682,6 +682,155 @@ public sealed class UnitTestRunnerTests : TestContainer
         }
     }
 
+    public async Task AssemblyCleanupRunsOnceWhenTheLastClassesCompleteConcurrently()
+        => await AssertAssemblyCleanupRunsOnceWhenTheLastClassesCompleteConcurrentlyAsync(firstLastClassCompletesThroughATestThatDidNotRun: false);
+
+    public async Task AssemblyCleanupRunsOnceWhenATestThatDidNotRunCompletesOneOfTheLastClassesConcurrently()
+        => await AssertAssemblyCleanupRunsOnceWhenTheLastClassesCompleteConcurrentlyAsync(firstLastClassCompletesThroughATestThatDidNotRun: true);
+
+    private async Task AssertAssemblyCleanupRunsOnceWhenTheLastClassesCompleteConcurrentlyAsync(bool firstLastClassCompletesThroughATestThatDidNotRun)
+    {
+        const string source = "concurrent-cleanup-source";
+
+        // The unguarded end-of-assembly check lost the race in about 1-3% of the iterations before the fix.
+        const int iterations = 1000;
+        Type assemblyProbe = typeof(ConcurrentCleanupAssemblyProbe);
+        Type[] lastClasses = [typeof(ConcurrentCleanupFirstLastClassProbe), typeof(ConcurrentCleanupSecondLastClassProbe)];
+        MethodInfo notRunTest = lastClasses[0].GetMethod(nameof(ConcurrentCleanupFirstLastClassProbe.NotRunTest))!;
+        int assemblyCleanups = 0;
+        Barrier? classCleanupRendezvous = null;
+
+        Dictionary<MethodInfo, Attribute[]> methodAttributes = new()
+        {
+            [assemblyProbe.GetMethod(nameof(ConcurrentCleanupAssemblyProbe.Test))!] = [new TestMethodAttribute()],
+            [assemblyProbe.GetMethod(nameof(ConcurrentCleanupAssemblyProbe.AssemblyInitialize))!] = [new AssemblyInitializeAttribute()],
+            [assemblyProbe.GetMethod(nameof(ConcurrentCleanupAssemblyProbe.AssemblyCleanup))!] = [new AssemblyCleanupAttribute()],
+            [notRunTest] = [new TestMethodAttribute()],
+        };
+        Dictionary<MethodInfo, Func<object?, object?[]?, object?>> invokers = new()
+        {
+            [assemblyProbe.GetMethod(nameof(ConcurrentCleanupAssemblyProbe.Test))!] = (_, _) => Task.CompletedTask,
+            [assemblyProbe.GetMethod(nameof(ConcurrentCleanupAssemblyProbe.AssemblyInitialize))!] = (_, _) => Task.CompletedTask,
+            [assemblyProbe.GetMethod(nameof(ConcurrentCleanupAssemblyProbe.AssemblyCleanup))!] = (_, _) =>
+            {
+                Interlocked.Increment(ref assemblyCleanups);
+                return Task.CompletedTask;
+            },
+            [notRunTest] = (_, _) => throw new InvalidOperationException("A test that did not run must not be invoked."),
+        };
+        Dictionary<Type, SourceGeneratedReflectionDataProvider.ConstructorInvoker[]> constructors = new()
+        {
+            [assemblyProbe] = [new() { Invoker = _ => new ConcurrentCleanupAssemblyProbe() }],
+            [lastClasses[0]] = [new() { Invoker = _ => new ConcurrentCleanupFirstLastClassProbe() }],
+            [lastClasses[1]] = [new() { Invoker = _ => new ConcurrentCleanupSecondLastClassProbe() }],
+        };
+        foreach (Type lastClass in lastClasses)
+        {
+            MethodInfo test = lastClass.GetMethod("Test")!;
+            MethodInfo classCleanup = lastClass.GetMethod("ClassCleanup")!;
+            methodAttributes[test] = [new TestMethodAttribute()];
+            methodAttributes[classCleanup] = [new ClassCleanupAttribute()];
+            invokers[test] = (_, _) => Task.CompletedTask;
+
+            // Both last classes finish their cleanup at the same instant, so both workers then complete their class
+            // and decide about the end-of-assembly cleanup concurrently.
+            invokers[classCleanup] = (_, _) =>
+            {
+                classCleanupRendezvous!.SignalAndWait(TimeSpan.FromSeconds(30)).Should().BeTrue();
+                return Task.CompletedTask;
+            };
+        }
+
+        _testablePlatformServiceProvider.SetReflectionOperations(new SourceGeneratedReflectionOperations(
+            new SourceGeneratedReflectionDataProvider
+            {
+                Assembly = assemblyProbe.Assembly,
+                AssemblyName = assemblyProbe.Assembly.GetName().Name!,
+                Types = [assemblyProbe, .. lastClasses],
+                TypesByName = new[] { assemblyProbe }.Concat(lastClasses).ToDictionary(type => type.FullName!),
+                TypeAttributes = new[] { assemblyProbe }.Concat(lastClasses).ToDictionary(type => type, _ => new Attribute[] { new TestClassAttribute() }),
+                TypeMethodAttributes = methodAttributes,
+                TypeMethodInvokers = invokers,
+                TypeConstructorsInvoker = constructors,
+            }));
+        _testablePlatformServiceProvider.MockFileOperations.Setup(value => value.LoadAssembly(source)).Returns(assemblyProbe.Assembly);
+        IAdapterMessageLogger logger = _mockMessageLogger.Object.ToAdapterMessageLogger();
+
+        List<int> cleanupCounts = [];
+        for (int iteration = 0; iteration < iterations; iteration++)
+        {
+            var first = new UnitTestElement(CreateTestMethod("Test", assemblyProbe.FullName!, source, null));
+            var lastA = new UnitTestElement(CreateTestMethod("Test", lastClasses[0].FullName!, source, null));
+            var lastANotRun = new UnitTestElement(CreateTestMethod(notRunTest.Name, lastClasses[0].FullName!, source, null));
+            var lastB = new UnitTestElement(CreateTestMethod("Test", lastClasses[1].FullName!, source, null));
+            UnitTestRunner runner = CreateUnitTestRunner(firstLastClassCompletesThroughATestThatDidNotRun ? [first, lastA, lastANotRun, lastB] : [first, lastA, lastB]);
+            (await runner.RunSingleTestAsync(first, _testRunParameters, logger)).Should().ContainSingle().Which.Outcome.Should().Be(UnitTestOutcome.Passed);
+            if (firstLastClassCompletesThroughATestThatDidNotRun)
+            {
+                // The class still owes its [ClassCleanup], which the test that did not run triggers as the last one of the class.
+                (await runner.RunSingleTestAsync(lastA, _testRunParameters, logger)).Should().ContainSingle().Which.Outcome.Should().Be(UnitTestOutcome.Passed);
+            }
+
+            using Barrier rendezvous = new(2);
+            classCleanupRendezvous = rendezvous;
+            Volatile.Write(ref assemblyCleanups, 0);
+            Task<TestResult[]> completeLastA = firstLastClassCompletesThroughATestThatDidNotRun
+                ? Task.Run(() => runner.NotifyTestNotRunAsync(lastANotRun, _testRunParameters, _testRunParameters, logger))
+                : Task.Run(() => runner.RunSingleTestAsync(lastA, _testRunParameters, logger));
+            Task<TestResult[]> completeLastB = Task.Run(() => runner.RunSingleTestAsync(lastB, _testRunParameters, logger));
+            TestResult[][] results = await Task.WhenAll(completeLastA, completeLastB);
+
+            // A test that did not run reports no result of its own; cleanup failures would surface as extra results.
+            results[0].Select(result => result.Outcome).Should().Equal(firstLastClassCompletesThroughATestThatDidNotRun ? [] : [UnitTestOutcome.Passed]);
+            results[1].Select(result => result.Outcome).Should().Equal(UnitTestOutcome.Passed);
+            cleanupCounts.Add(Volatile.Read(ref assemblyCleanups));
+        }
+
+        cleanupCounts.Should().AllBeEquivalentTo(1, "[AssemblyCleanup] runs exactly once per runner (counts: {0})", string.Join(",", cleanupCounts.GroupBy(count => count).Select(group => $"{group.Key}x{group.Count()}")));
+    }
+
+    // Lifecycle attributes live only in the per-case metadata above, like AssemblyOSConditionProbe.
+    private sealed class ConcurrentCleanupAssemblyProbe
+    {
+        public static void AssemblyInitialize(TestContext context)
+        {
+        }
+
+        public static void AssemblyCleanup()
+        {
+        }
+
+        public void Test()
+        {
+        }
+    }
+
+    private sealed class ConcurrentCleanupFirstLastClassProbe
+    {
+        public static void ClassCleanup()
+        {
+        }
+
+        public void Test()
+        {
+        }
+
+        public void NotRunTest()
+        {
+        }
+    }
+
+    private sealed class ConcurrentCleanupSecondLastClassProbe
+    {
+        public static void ClassCleanup()
+        {
+        }
+
+        public void Test()
+        {
+        }
+    }
+
     public async Task ExecuteShouldSkipTestAndSkipFillingIgnoreMessageIfIgnoreAttributeIsPresentOnTestClassButHasNoMessage()
     {
         Type type = typeof(TypeCacheTests.DummyTestClassWithIgnoreClass);

@@ -24,6 +24,12 @@ internal static class SymbolReferenceabilityHelper
                 || (argument is INamedTypeSymbol named && ContainsTypeParameter(named)));
 
     internal static bool IsTypeReferenceableFrom(INamedTypeSymbol type, IAssemblySymbol consumingAssembly)
+        => IsTypeReferenceableFrom(type, consumingAssembly, IsTypeArgumentReferenceable);
+
+    internal static bool IsTypeReferenceableFrom(
+        INamedTypeSymbol type,
+        IAssemblySymbol consumingAssembly,
+        Func<ITypeSymbol, IAssemblySymbol, bool> isTypeArgumentReferenceable)
     {
         for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
         {
@@ -37,7 +43,7 @@ internal static class SymbolReferenceabilityHelper
                 return false;
             }
 
-            if (!current.TypeArguments.All(argument => IsTypeArgumentReferenceable(argument, consumingAssembly)))
+            if (!current.TypeArguments.All(argument => isTypeArgumentReferenceable(argument, consumingAssembly)))
             {
                 return false;
             }

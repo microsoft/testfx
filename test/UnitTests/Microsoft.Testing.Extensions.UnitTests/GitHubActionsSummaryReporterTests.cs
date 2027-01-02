@@ -2908,6 +2908,45 @@ public sealed partial class GitHubActionsSummaryReporterTests
     }
 
     [TestMethod]
+    public void Clip_LoneHighSurrogateAtCutPoint_IsKept()
+    {
+        // Only a split pair moves the cut; a lone high surrogate is input data, not a pair to protect.
+        string clipped = GitHubActionsFailureDetails.Clip(new string('a', 9) + (char)0xD83D + "bcdef", maxLength: 10)!;
+
+        Assert.StartsWith(new string('a', 9) + (char)0xD83D + "\n", clipped);
+    }
+
+    [TestMethod]
+    public void ShortenSummaryTestLabel_SurrogatePairAtPrefixCut_MovesCutBeforePair()
+    {
+        string label = new string('a', 246) + "\U0001F600" + new string('z', 352);
+
+        (string prefix, string suffix) = SplitShortenedLabel(GitHubActionsSummaryReporter.ShortenSummaryTestLabel(label));
+
+        Assert.AreEqual(new string('a', 246), prefix);
+        Assert.AreEqual(new string('z', 247), suffix);
+    }
+
+    [TestMethod]
+    public void ShortenSummaryTestLabel_SurrogatePairAtSuffixCut_MovesStartAfterPair()
+    {
+        string label = new string('a', 352) + "\U0001F600" + new string('z', 246);
+
+        (string prefix, string suffix) = SplitShortenedLabel(GitHubActionsSummaryReporter.ShortenSummaryTestLabel(label));
+
+        Assert.AreEqual(new string('a', 247), prefix);
+        Assert.AreEqual(new string('z', 246), suffix);
+    }
+
+    private static (string Prefix, string Suffix) SplitShortenedLabel(string shortened)
+    {
+        int omissionStart = shortened.IndexOf('…');
+        int omissionEnd = shortened.LastIndexOf('…');
+        Assert.AreEqual(17, omissionEnd - omissionStart);
+        return (shortened.Substring(0, omissionStart), shortened.Substring(omissionEnd + 1));
+    }
+
+    [TestMethod]
     public void Clip_ShortOrEmptyValue_IsReturnedAsIsOrNull()
     {
         Assert.AreEqual("short", GitHubActionsFailureDetails.Clip("short", maxLength: 10));
@@ -3125,6 +3164,11 @@ public sealed partial class GitHubActionsSummaryReporterTests
         ];
         Assert.HasCount(2, entries);
         Assert.AreNotEqual(entries[0], entries[1]);
+
+        // Pin the FNV-1a fingerprints so a change to the hash (seed, prime, or character step) fails loudly.
+        string[] fingerprints = [.. entries.Select(static entry => Regex.Match(entry, "…([0-9a-f]{16})…").Groups[1].Value)];
+        Assert.AreEqual("68b5186931937e89", fingerprints[0]);
+        Assert.AreEqual("454f4a7501c2b0f4", fingerprints[1]);
     }
 
     [TestMethod]

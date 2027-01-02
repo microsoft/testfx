@@ -26,6 +26,9 @@ public sealed partial class TreeNodeFilter
     /// NODE_VALUE = TOKEN | TOKEN '[' FILTER_EXPR ']'
     /// TOKEN = string
     ///
+    /// Operator precedence, from highest to lowest: '=' and '!=', '!', '&amp;', '|'.
+    /// For example, <c>A[P=X&amp;Q=Y]</c> is parsed as <c>A[(P=X)&amp;(Q=Y)]</c>.
+    ///
     /// OR expressions are supported for a single path segment, for example:
     /// <c>/A/B/C/(Test1|Test2)</c>.
     ///
@@ -57,11 +60,21 @@ public sealed partial class TreeNodeFilter
         //       of an expression operators are not allowed.
         bool isOperatorAllowed = false;
         bool isPropAllowed = false;
-        bool lastWasOpenParen = false;
+
+        // Note: The previous token, and whether it was an operator ('&', '|', '=', '!=' or the NOT '!') that still
+        //       waits for its right operand. They are used to report why an expression is incomplete, for example
+        //       the '|' in "A|" or the '!' in "(!)".
+        string? previousToken = null;
+        bool isPreviousTokenAnOperator = false;
+
+        // Note: Whether we're between the '[' and the ']' of a property expression. '=' and '!=' are only
+        //       allowed there, and property expressions cannot be nested.
+        bool isInsidePropertyExpression = false;
         OperatorKind topStackOperator;
 
         foreach (string token in TokenizeFilter(filter))
         {
+            bool isTokenAnOperator = false;
             switch (token)
             {
                 case "&":
@@ -82,9 +95,17 @@ public sealed partial class TreeNodeFilter
 
                     isOperatorAllowed = false;
                     isPropAllowed = false;
+                    isTokenAnOperator = true;
                     break;
 
                 case "/":
+                    // Note: A path separator ends the expression of the current segment, so an operator right
+                    //       before it has no right operand, for example A|B&/.
+                    if (!isOperatorAllowed && isPreviousTokenAnOperator)
+                    {
+                        throw CreateMissingOperandException(filter, previousToken);
+                    }
+
                     ProcessHigherPrecedenceOperators(expressionStack, operatorStack, OperatorKind.Separator, filter);
 
                     isOperatorAllowed = false;
@@ -92,6 +113,12 @@ public sealed partial class TreeNodeFilter
                     break;
 
                 case "(":
+                    // Note: A '(' starts an operand, so it cannot directly follow another operand, for example A(B).
+                    if (isOperatorAllowed)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperatorErrorMessage, filter));
+                    }
+
                     // We should consider pushing a well known expression
                     // such as a NopExpression onto the filter operation stack.
                     // This way it's possible to see in the filter stack the boundaries between the different
@@ -105,27 +132,41 @@ public sealed partial class TreeNodeFilter
                     break;
 
                 case ")":
-                    // Note: If operator is not allowed, we must be at the start of an expression
-                    //       for example "(". In that case, it's not valid to complete the statement.
+                    // Note: If operator is not allowed, the expression being closed is incomplete, for example
+                    //       "()" is empty and "(A|)" misses the right operand of '|'.
                     if (!isOperatorAllowed)
                     {
-                        throw new InvalidOperationException();
+                        if (previousToken == "(")
+                        {
+                            throw CreateEmptyExpressionException(filter, '(', ')');
+                        }
+
+                        if (isPreviousTokenAnOperator)
+                        {
+                            throw CreateMissingOperandException(filter, previousToken);
+                        }
                     }
 
                     // Note: Keep merging the operator stack, until the matching brace.
                     while (true)
                     {
-                        if (operatorStack.Count == 0)
+                        // Note: Reaching the start of the filter or of the current path segment implies that
+                        //       the input string is unbalanced. For instance ")" or "/A/B)".
+                        if (operatorStack.Count == 0 || operatorStack.Peek() == OperatorKind.Separator)
                         {
-                            // Reaching this implies that the input string is unbalanced.
-                            // For instance ")".
-                            throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnbalancedFilterErrorMessage, filter, '(', ')'));
+                            throw CreateUnbalancedFilterException(filter, '(', ')');
                         }
 
                         topStackOperator = operatorStack.Pop();
                         if (topStackOperator == OperatorKind.LeftBrace)
                         {
                             break;
+                        }
+
+                        // Note: A '[' that is still open cannot be closed by ')', for instance "(A[B=C)]".
+                        if (topStackOperator == OperatorKind.LeftParameter)
+                        {
+                            throw CreateUnbalancedFilterException(filter, '[', ']');
                         }
 
                         ProcessStackOperator(topStackOperator, expressionStack, operatorStack, filter);
@@ -137,27 +178,45 @@ public sealed partial class TreeNodeFilter
                     break;
 
                 case "]":
-                    // Note: If operator is not allowed, we must be at the start of an expression
-                    //       for example "[". In that case, it's not valid to complete the statement.
+                    if (!isInsidePropertyExpression)
+                    {
+                        // Note: There is no open '[' to close, for instance "/A/B]".
+                        throw CreateUnbalancedFilterException(filter, '[', ']');
+                    }
+
+                    // Note: If operator is not allowed, the property expression being closed is incomplete, for
+                    //       example "[]" is empty and "[B=]" misses the right operand of '='.
                     if (!isOperatorAllowed)
                     {
-                        throw new InvalidOperationException();
+                        if (previousToken == "[")
+                        {
+                            throw CreateEmptyExpressionException(filter, '[', ']');
+                        }
+
+                        if (isPreviousTokenAnOperator)
+                        {
+                            throw CreateMissingOperandException(filter, previousToken);
+                        }
                     }
 
                     // Note: Keep merging the operator stack, until the matching parameter.
                     while (true)
                     {
-                        if (operatorStack.Count == 0)
+                        if (operatorStack.Count == 0 || operatorStack.Peek() == OperatorKind.Separator)
                         {
-                            // Reaching this implies that the input string is unbalanced.
-                            // For instance "]".
-                            throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnbalancedFilterErrorMessage, filter, '[', ']'));
+                            throw CreateUnbalancedFilterException(filter, '[', ']');
                         }
 
                         topStackOperator = operatorStack.Pop();
                         if (topStackOperator == OperatorKind.LeftParameter)
                         {
                             break;
+                        }
+
+                        // Note: A '(' that is still open cannot be closed by ']', for instance "A[(B=C]".
+                        if (topStackOperator == OperatorKind.LeftBrace)
+                        {
+                            throw CreateUnbalancedFilterException(filter, '(', ')');
                         }
 
                         ProcessStackOperator(topStackOperator, expressionStack, operatorStack, filter);
@@ -169,47 +228,75 @@ public sealed partial class TreeNodeFilter
 
                     if (nodeExpr is not ValueExpression nodeValueExpr)
                     {
-                        throw new InvalidOperationException();
+                        throw CreateUnexpectedPropertyExpressionException(filter);
+                    }
+
+                    // Note: The matching only knows how to evaluate property comparisons combined with '&', '|' and '!'.
+                    //       Anything else, such as a bare value in [(A=B)&C], must be rejected here.
+                    if (!IsPropertyExpression(propExpr))
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter));
                     }
 
                     expressionStack.Push(new ValueAndPropertyExpression(nodeValueExpr, propExpr));
 
                     isPropAllowed = false;
                     isOperatorAllowed = true;
+                    isInsidePropertyExpression = false;
 
                     break;
 
                 case "[":
+                    if (isInsidePropertyExpression)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter));
+                    }
+
                     if (!isPropAllowed)
                     {
-                        throw new InvalidOperationException();
+                        // Note: A property expression applies to the node value right before it, for instance "A[x=y]".
+                        throw CreateUnexpectedPropertyExpressionException(filter);
                     }
 
                     operatorStack.Push(OperatorKind.LeftParameter);
 
                     isOperatorAllowed = false;
                     isPropAllowed = false;
+                    isInsidePropertyExpression = true;
                     break;
 
                 case "=":
-                    operatorStack.Push(OperatorKind.FilterEquals);
-
-                    isOperatorAllowed = false;
-                    isPropAllowed = false;
-                    break;
-
                 case "!=":
-                    operatorStack.Push(OperatorKind.FilterNotEquals);
+                    if (!isInsidePropertyExpression)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage, filter, token));
+                    }
+
+                    // Note: A comparison needs a property name on its left, for instance "[=B]" is invalid.
+                    if (!isOperatorAllowed)
+                    {
+                        throw CreateMissingOperandException(filter, token);
+                    }
+
+                    operatorStack.Push(token == "=" ? OperatorKind.FilterEquals : OperatorKind.FilterNotEquals);
 
                     isOperatorAllowed = false;
                     isPropAllowed = false;
+                    isTokenAnOperator = true;
                     break;
 
-                case "!" when lastWasOpenParen:
+                case "!" when previousToken == "(":
                     operatorStack.Push(OperatorKind.UnaryNot);
+                    isTokenAnOperator = true;
                     break;
 
                 default:
+                    // Note: A value cannot directly follow another operand, for example (A)B or A[x=y]B.
+                    if (isOperatorAllowed)
+                    {
+                        throw new InvalidOperationException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperatorErrorMessage, filter));
+                    }
+
                     expressionStack.Push(new ValueExpression(token));
 
                     isOperatorAllowed = true;
@@ -217,7 +304,14 @@ public sealed partial class TreeNodeFilter
                     break;
             }
 
-            lastWasOpenParen = token == "(";
+            previousToken = token;
+            isPreviousTokenAnOperator = isTokenAnOperator;
+        }
+
+        // Note: An operator at the end of the filter has no right operand, for instance "A|".
+        if (!isOperatorAllowed && isPreviousTokenAnOperator)
+        {
+            throw CreateMissingOperandException(filter, previousToken);
         }
 
         // Note: What we should end with (as long as the expression is a valid filter)
@@ -225,7 +319,19 @@ public sealed partial class TreeNodeFilter
         while (operatorStack.Count > 0 && operatorStack.Peek() != OperatorKind.Separator)
         {
             topStackOperator = operatorStack.Pop();
-            ProcessStackOperator(topStackOperator, expressionStack, operatorStack, filter);
+            switch (topStackOperator)
+            {
+                // Note: A '(' or a '[' that is never closed, for instance "/(A|B" or "/A[B=C".
+                case OperatorKind.LeftBrace:
+                    throw CreateUnbalancedFilterException(filter, '(', ')');
+
+                case OperatorKind.LeftParameter:
+                    throw CreateUnbalancedFilterException(filter, '[', ']');
+
+                default:
+                    ProcessStackOperator(topStackOperator, expressionStack, operatorStack, filter);
+                    break;
+            }
         }
 
         var parsedFilter = expressionStack.Reverse().ToList();
@@ -257,5 +363,17 @@ public sealed partial class TreeNodeFilter
 
             operatorStack.Push(currentOp);
         }
+
+        static InvalidOperationException CreateUnbalancedFilterException(string filter, char opening, char closing)
+            => new(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnbalancedFilterErrorMessage, filter, opening, closing));
+
+        static InvalidOperationException CreateEmptyExpressionException(string filter, char opening, char closing)
+            => new(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterEmptyExpressionErrorMessage, filter, opening, closing));
+
+        static InvalidOperationException CreateMissingOperandException(string filter, string? op)
+            => new(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterMissingOperandErrorMessage, filter, op));
+
+        static InvalidOperationException CreateUnexpectedPropertyExpressionException(string filter)
+            => new(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterUnexpectedPropertyExpressionErrorMessage, filter));
     }
 }

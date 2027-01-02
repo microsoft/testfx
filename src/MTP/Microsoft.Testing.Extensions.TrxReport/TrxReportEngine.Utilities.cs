@@ -32,8 +32,8 @@ internal sealed partial class TrxReportEngine
 
         // NOTE: In VSTest, MSTestDiscoverer.TmiTestId property is preferred if present.
         return explicitTestDefinitionName is { } explicitName
-            ? (guid.ToString(), RemoveInvalidXmlChar(explicitName), true)
-            : (guid.ToString(), RemoveInvalidXmlChar(displayName), false);
+            ? (guid.ToString(), EscapeInvalidXmlCharacters(explicitName), true)
+            : (guid.ToString(), EscapeInvalidXmlCharacters(displayName), false);
     }
 
     internal static Guid CreateMergeRunId(IReadOnlyList<string> inputPaths)
@@ -50,7 +50,7 @@ internal sealed partial class TrxReportEngine
     // From xml spec (http://www.w3.org/TR/xml/#charsets) valid chars:
     // #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]
     // surrogate pairs represent the [#x10000-#x10FFFF] range and are valid.
-    private static string RemoveInvalidXmlChar(string str)
+    private static string EscapeInvalidXmlCharacters(string str)
     {
         StringBuilder? builder = null;
         // Invalid UTF-16 code units expand to six-character escape sequences.
