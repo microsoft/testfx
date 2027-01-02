@@ -1093,21 +1093,25 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
     }
 
     [TestMethod]
-    public async Task WhenBaseClassTestContextIsPrivate_FixAddsTestContextPropertyToDerivedClass()
+    [DataRow("private TestContext _testContext;", "", DisplayName = "PrivateField")]
+    [DataRow("public TestContext Context { private get; set; }", "", DisplayName = "PrivateGetter")]
+    [DataRow("public TestContext Context { set { } }", "", DisplayName = "WriteOnlyProperty")]
+    [DataRow("public TestContext Context { get; set; }", "public new int Context { get; set; }", DisplayName = "HiddenProperty")]
+    public async Task WhenInheritedTestContextCannotBeRead_FixAddsTestContextPropertyToDerivedClass(string baseMember, string derivedMember)
     {
-        // A private base member is not accessible from the derived test class, so it cannot be used.
-        string code = """
+        string code = $$"""
             using System.Threading.Tasks;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
             public abstract class BaseTests
             {
-                private TestContext _testContext;
+                {{baseMember}}
             }
 
             [TestClass]
             public class DerivedTests : BaseTests
             {
+                {{derivedMember}}
                 [TestMethod]
                 public async Task M()
                 {
@@ -1116,18 +1120,19 @@ public sealed class FlowTestContextCancellationTokenAnalyzerTests
             }
             """;
 
-        string fixedCode = """
+        string fixedCode = $$"""
             using System.Threading.Tasks;
             using Microsoft.VisualStudio.TestTools.UnitTesting;
 
             public abstract class BaseTests
             {
-                private TestContext _testContext;
+                {{baseMember}}
             }
 
             [TestClass]
             public class DerivedTests : BaseTests
             {
+                {{derivedMember}}
                 [TestMethod]
                 public async Task M()
                 {

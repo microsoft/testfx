@@ -731,4 +731,115 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
 
         await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
     }
+
+    [TestMethod]
+    public async Task WhenBaseCallerInfoParameterIsKeyword_FixEscapesNamedArgument()
+    {
+        const string code = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute(int other = 0, [CallerFilePath] string @class = "", [CallerLineNumber] int line = -1)
+                    : base(@class, line) { }
+            }
+
+            public class CustomAttribute : BaseAttribute
+            {
+                public [|CustomAttribute|]() : base(other: 1) { }
+            }
+            """;
+        const string fixedCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                protected BaseAttribute(int other = 0, [CallerFilePath] string @class = "", [CallerLineNumber] int line = -1)
+                    : base(@class, line) { }
+            }
+
+            public class CustomAttribute : BaseAttribute
+            {
+                public CustomAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(other: 1, @class: callerFilePath, line: callerLineNumber) { }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    [DataRow(" : base()", DisplayName = "ExplicitBaseCall")]
+    [DataRow("", DisplayName = "ImplicitBaseCall")]
+    public async Task WhenBaseHasParameterlessAndCallerInfoOverloads_FixSelectsForwardingOverload(string initializer)
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+            #pragma warning disable MSTEST0057
+                protected BaseAttribute() { }
+            #pragma warning restore MSTEST0057
+                protected BaseAttribute([CallerFilePath] string file = "", [CallerLineNumber] int line = -1)
+                    : base(file, line) { }
+                private BaseAttribute(int other = 0, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1)
+                    : base(file, line) { }
+                protected BaseAttribute(bool other, [CallerFilePath] string file = "", [CallerLineNumber] int line = -1)
+                    : base(file, line) { }
+            }
+            """;
+        string code = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : BaseAttribute
+            {
+                public [|CustomAttribute|](){{initializer}} { }
+            }
+
+            {{baseType}}
+            """;
+        string fixedCode = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : BaseAttribute
+            {
+                public CustomAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+
+            {{baseType}}
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
+
+    [TestMethod]
+    [DataRow("0", "0, callerFilePath, callerLineNumber", DisplayName = "PositionalChain")]
+    [DataRow("n: 0", "n: 0, callerFilePath: callerFilePath, callerLineNumber: callerLineNumber", DisplayName = "NamedChain")]
+    public async Task WhenConstructorsChain_FixForwardsCallerInfoThroughThisInitializer(string arguments, string fixedArguments)
+    {
+        string code = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : TestMethodAttribute
+            {
+                public [|CustomAttribute|]() : this({{arguments}}) { }
+                public [|CustomAttribute|](int n) : base() { }
+            }
+            """;
+        string fixedCode = $$"""
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class CustomAttribute : TestMethodAttribute
+            {
+                public CustomAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : this({{fixedArguments}}) { }
+                public CustomAttribute(int n, [CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+            """;
+
+        await VerifyCS.VerifyCodeFixAsync(code, fixedCode);
+    }
 }

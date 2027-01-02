@@ -13,6 +13,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Editing;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Operations;
 
 using MSTest.Analyzers.Helpers;
 
@@ -58,7 +59,8 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                 SyntaxNode conditionalAccess = root.FindNode(diagnostic.AdditionalLocations[0].SourceSpan, getInnermostNodeForTie: true);
                 SyntaxNode assertInvocation = root.FindNode(diagnostic.Location.SourceSpan, getInnermostNodeForTie: true);
                 if (conditionalAccess is not ConditionalAccessExpressionSyntax conditionalAccessExpressionSyntax ||
-                    assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax)
+                    assertInvocation is not InvocationExpressionSyntax invocationExpressionSyntax ||
+                    !CanRewriteLambda(invocationExpressionSyntax, conditionalAccessExpressionSyntax, editor.SemanticModel, fixAllContext.CancellationToken))
                 {
                     continue;
                 }
@@ -96,9 +98,36 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
             return;
         }
 
+        if (invocationExpressionSyntax.Parent is LambdaExpressionSyntax
+            && !CanRewriteLambda(invocationExpressionSyntax, conditionalAccessExpressionSyntax,
+                await context.Document.GetRequiredSemanticModelAsync(context.CancellationToken).ConfigureAwait(false), context.CancellationToken))
+        {
+            return;
+        }
+
         context.RegisterCodeFix(
             new SingleFixCodeAction(context.Document, conditionalAccessExpressionSyntax, invocationExpressionSyntax),
             diagnostic);
+    }
+
+    private static bool CanRewriteLambda(InvocationExpressionSyntax invocation, ConditionalAccessExpressionSyntax access, SemanticModel semanticModel, CancellationToken cancellationToken)
+    {
+        if (invocation.Parent is not LambdaExpressionSyntax)
+        {
+            return true;
+        }
+
+        // The guard reads the receiver before the other arguments, then the assertion reads it again.
+        // Do not duplicate a call or getter, move directives, or move the read across side effects.
+        return !invocation.ContainsDirectives
+            && IsSimpleRead(access.Expression)
+            && (access.Parent is not BinaryExpressionSyntax binary || binary.Left == access || IsSimpleRead(binary.Left))
+            && invocation.ArgumentList.Arguments.TakeWhile(argument => argument.Span.End <= access.SpanStart)
+                .All(argument => IsSimpleRead(argument.Expression));
+
+        bool IsSimpleRead(ExpressionSyntax expression)
+            => semanticModel.GetOperation(expression, cancellationToken) is { ConstantValue.HasValue: true }
+                or ILocalReferenceOperation or IParameterReferenceOperation or IFieldReferenceOperation { Instance: null or IInstanceReferenceOperation };
     }
 
     private sealed class SingleFixCodeAction : CodeAction
@@ -221,7 +250,7 @@ public sealed class AssertionArgsShouldAvoidConditionalAccessFixer : CodeFixProv
                                 SyntaxFactory.List<StatementSyntax>(
                                 [
                                     assertIsNotNull.WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
-                                    SyntaxFactory.ExpressionStatement(parentLambda.ExpressionBody!.WithoutTrivia()).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
+                                    SyntaxFactory.ExpressionStatement(parentLambda.ExpressionBody!.WithoutTrailingTrivia()).WithTrailingTrivia(SyntaxFactory.ElasticCarriageReturnLineFeed),
                                 ]),
                                 SyntaxFactory.Token(SyntaxKind.CloseBraceToken).WithTrailingTrivia(parentLambda.ExpressionBody!.GetTrailingTrivia()));
                             return parentLambda
