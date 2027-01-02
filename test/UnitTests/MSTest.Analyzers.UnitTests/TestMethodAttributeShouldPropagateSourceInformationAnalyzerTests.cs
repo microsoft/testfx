@@ -1565,6 +1565,14 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("public", "return typeof(BaseAttribute).GetConstructor(new[] { typeof(int) })!.Invoke(new object[] { 1 });", "int n", "1", DisplayName = "GetConstructorWithArgument")]
     [DataRow("public", "return System.Activator.CreateInstance(typeof(BaseAttribute), 1);", "int n", "1", DisplayName = "ActivateWithArgument")]
     [DataRow("public", "return typeof(BaseAttribute).Assembly.CreateInstance(typeof(BaseAttribute).FullName);", DisplayName = "ActivateByAssembly")]
+    [DataRow("public", "System.Func<System.Type, object> create = System.Activator.CreateInstance; return create(typeof(BaseAttribute));",
+        DisplayName = "ActivateByDelegate")]
+    [DataRow("public", "System.Func<System.Type, object[], object> create = System.Activator.CreateInstance; return create(typeof(BaseAttribute), new object[] { 1 });",
+        "int n", "1", DisplayName = "ActivateWithArgumentByDelegate")]
+    [DataRow("public", "System.Func<string, object> create = typeof(BaseAttribute).Assembly.CreateInstance; return create(typeof(BaseAttribute).FullName);",
+        DisplayName = "ActivateByAssemblyDelegate")]
+    [DataRow("public", "System.Func<System.Type[], System.Reflection.ConstructorInfo> find = typeof(BaseAttribute).GetConstructor; return find(new[] { typeof(int) })!.Invoke(new object[] { 1 });",
+        "int n", "1", DisplayName = "GetConstructorWithArgumentByDelegate")]
     public async Task WhenReflectionCreatesBase_SingleFixPreservesConstructor(string accessibility, string body, string parameters = "", string arguments = "")
     {
         string baseType = $$"""
@@ -1598,6 +1606,10 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     [DataRow("_ = typeof(callerLineNumber).GetConstructor(System.Type.EmptyTypes);", DisplayName = "UnrelatedConstructorLookup")]
     [DataRow("_ = typeof(BaseAttribute).GetConstructor(new[] { typeof(int) });", DisplayName = "NonEmptyConstructorLookup")]
     [DataRow("_ = typeof(BaseAttribute).Assembly.CreateInstance(typeof(callerLineNumber).FullName);", DisplayName = "UnrelatedAssemblyActivation")]
+    [DataRow(
+        "System.Func<System.Type[], System.Reflection.ConstructorInfo> find = typeof(callerLineNumber).GetConstructor; _ = find(System.Type.EmptyTypes);",
+        DisplayName = "UnrelatedConstructorDelegate")]
+    [DataRow("System.Func<callerLineNumber> create = System.Activator.CreateInstance<callerLineNumber>; _ = create();", DisplayName = "UnrelatedGenericActivationDelegate")]
     public async Task WhenReflectionDoesNotRequireBaseConstructor_SingleFixForwardsCallerInfo(string body)
     {
         string baseType = $$"""

@@ -315,16 +315,15 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
         bool IsCandidate(ExpressionSyntax expression) => expression switch
         {
-            InvocationExpressionSyntax call => checkConstraints
-                || ((isPublic || call.ArgumentList.Arguments.Count >= 2)
-                    && call.Expression.GetLastToken().ValueText is nameof(Activator.CreateInstance) or nameof(Type.GetConstructor)),
+            InvocationExpressionSyntax call => checkConstraints || ((isPublic || call.ArgumentList.Arguments.Count >= 2) && IsReflectionName(call.Expression)),
             GenericNameSyntax => checkConstraints,
-            // Delegate conversions can infer constrained type arguments without an invocation or type argument list.
-            IdentifierNameSyntax or MemberAccessExpressionSyntax => checkConstraints
-                && expression.Parent is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax)
-                && !SyntaxFacts.IsInNamespaceOrTypeContext(expression),
+            // A delegate can capture a reflection method or infer a constrained type argument without invoking the method here.
+            IdentifierNameSyntax or MemberAccessExpressionSyntax => expression.Parent is not (InvocationExpressionSyntax or MemberAccessExpressionSyntax)
+                && (checkConstraints || IsReflectionName(expression)) && !SyntaxFacts.IsInNamespaceOrTypeContext(expression),
             _ => false,
         };
+
+        static bool IsReflectionName(ExpressionSyntax expression) => expression.GetLastToken().ValueText is nameof(Activator.CreateInstance) or nameof(Type.GetConstructor);
     }
 
     private static bool RequiresOriginalConstructor(SyntaxNode node, SemanticModel model, INamedTypeSymbol type, int parameterCount, CancellationToken cancellationToken)
@@ -332,21 +331,31 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
         return model.GetSymbolInfo(node, cancellationToken).Symbol switch
         {
             IMethodSymbol { Name: nameof(Type.GetConstructor) } method when IsSystemType(method.ContainingType)
-                => node is InvocationExpressionSyntax && model.GetOperation(node, cancellationToken) is IInvocationOperation { Instance: { } receiver } lookup
-                    && ActivatesTarget(receiver) && lookup.Arguments.Any(argument => argument.Parameter?.Type is IArrayTypeSymbol { ElementType.Name: nameof(Type) }
-                        && CouldMatchParameterCount(argument.Value)),
+                => model.GetOperation(node, cancellationToken) switch
+                {
+                    IMethodReferenceOperation { Instance: { } receiver } => ActivatesTarget(receiver),
+                    IInvocationOperation { Instance: { } receiver } lookup => ActivatesTarget(receiver)
+                        && lookup.Arguments.Any(argument => argument.Parameter?.Type is IArrayTypeSymbol { ElementType.Name: nameof(Type) }
+                            && CouldMatchParameterCount(argument.Value)),
+                    _ => false,
+                },
             IMethodSymbol { Name: nameof(Activator.CreateInstance) } method
                 when SymbolEqualityComparer.Default.Equals(method.ContainingType, model.Compilation.GetTypeByMetadataName("System.Activator"))
                     || SymbolEqualityComparer.Default.Equals(method.ContainingType, model.Compilation.GetTypeByMetadataName("System.Reflection.Assembly"))
-                => (parameterCount == 0 && method.TypeArguments.Any(IsTarget))
-                    || (node is InvocationExpressionSyntax && model.GetOperation(node, cancellationToken) is IInvocationOperation invocation
-                        && CouldMatchParameterCount(invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "args")?.Value)
+                => model.GetOperation(node, cancellationToken) switch
+                {
+                    _ when method.IsGenericMethod => parameterCount == 0 && method.TypeArguments.Any(IsTarget),
+                    // The type and arguments are supplied later by the delegate's caller.
+                    IMethodReferenceOperation => parameterCount == 0 || method.Parameters.Any(parameter => parameter.Name == "args"),
+                    IInvocationOperation invocation => CouldMatchParameterCount(invocation.Arguments.FirstOrDefault(argument => argument.Parameter?.Name == "args")?.Value)
                         && invocation.Arguments.Any(argument => argument.Parameter switch
                         {
                             { Ordinal: 0, Type.Name: nameof(Type) } => ActivatesTarget(argument.Value),
                             { Name: "typeName" } => ActivatesByName(argument.Value),
                             _ => false,
-                        })),
+                        }),
+                    _ => false,
+                },
             IMethodSymbol { IsGenericMethod: true } method => RequiresConstructor(method.TypeParameters, method.TypeArguments),
             INamedTypeSymbol namedType => RequiresConstructor(namedType.TypeParameters, namedType.TypeArguments),
             _ => false,
