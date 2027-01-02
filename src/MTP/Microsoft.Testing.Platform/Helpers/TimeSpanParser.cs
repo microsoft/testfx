@@ -33,6 +33,7 @@ internal static partial class TimeSpanParser
         => TryParse(time, defaultUnit, out TimeSpan result) ? result : throw GetFormatException(time, defaultUnit, requireSuffix: false);
 
     public static TimeSpan ParseRequireSuffix(string? time)
+        // Stryker disable once Boolean: The null default unit already makes the diagnostic require a suffix.
         => TryParseRequireSuffix(time, out TimeSpan result) ? result : throw GetFormatException(time, defaultUnit: null, requireSuffix: true);
 
     public static bool TryParse(string? time, out TimeSpan result)
@@ -155,6 +156,7 @@ internal static partial class TimeSpanParser
     private static string GetGrammarHint(TimeSpanDefaultUnit? defaultUnit, bool requireSuffix)
     {
         const string SuffixGrammar = "Accepted suffixes are 'ms'/'mil(s)'/'millisecond(s)', 's'/'sec(s)'/'second(s)', 'm'/'min(s)'/'minute(s)', 'h'/'hour(s)', and 'd'/'day(s)', e.g. '500ms', '5400s', '90m', '1.5h', '1d'.";
+        // Stryker disable once Logical: Callers pass a null default unit exactly when they require a suffix.
         return requireSuffix || defaultUnit is null
             ? SuffixGrammar + " A unit suffix is required."
             : SuffixGrammar + $" A bare number defaults to {defaultUnit.Value.ToString().ToLowerInvariant()}.";

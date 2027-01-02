@@ -15,6 +15,25 @@ namespace Microsoft.VisualStudio.TestPlatform.MSTest.TestAdapter.Execution;
 #pragma warning disable CA1852 // Seal internal types - This class is inherited in tests.
 internal partial class TestMethodInfo
 {
+    private static IMSTestActivity? StartFixtureMethodActivity(string activityName, string fixtureKind, MethodInfo methodInfo)
+    {
+        // IDE0046 is suppressed on purpose: a conditional expression would also emit a forced-true mutant that is
+        // equivalent, so the guard stays an 'if' whose negation (dropping activities while tracing) is measured.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Block: StartFixtureActivity also returns null without an activity factory; this early return only avoids evaluating its arguments.
+        if (!MSTestInstrumentation.IsEnabled)
+        {
+            return null;
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return MSTestInstrumentation.StartFixtureActivity(
+            activityName,
+            fixtureKind,
+            methodInfo.DeclaringType?.FullName,
+            methodInfo.DeclaringType?.Assembly.GetName().Name);
+    }
+
     private async SynchronizationContextPreservingTask<TestFailedException?> InvokeCleanupMethodAsync(MethodInfo methodInfo, object? classInstance, CancellationTokenSource? timeoutTokenSource)
     {
         TimeoutInfo? timeout = null;
@@ -23,13 +42,7 @@ internal partial class TestMethodInfo
             timeout = localTimeout;
         }
 
-        using IMSTestActivity? activity = MSTestInstrumentation.IsEnabled
-            ? MSTestInstrumentation.StartFixtureActivity(
-                MSTestInstrumentation.ActivityNames.TestCleanup,
-                "test_cleanup",
-                methodInfo.DeclaringType?.FullName,
-                methodInfo.DeclaringType?.Assembly.GetName().Name)
-            : null;
+        using IMSTestActivity? activity = StartFixtureMethodActivity(MSTestInstrumentation.ActivityNames.TestCleanup, "test_cleanup", methodInfo);
 
         TestFailedException? result = await InvokeFixtureMethodAsync(
             methodInfo,

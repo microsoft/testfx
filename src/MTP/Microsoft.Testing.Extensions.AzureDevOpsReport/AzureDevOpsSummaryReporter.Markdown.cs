@@ -40,9 +40,12 @@ internal sealed partial class AzureDevOpsSummaryReporter
         return BuildMarkdown(module);
     }
 
+    private static bool IsModuleFailed(CiRunSummaryModule module)
+        => module.FailedTests > 0 || module.ExitCode != 0;
+
     private static string BuildMarkdown(CiRunSummaryModule module)
     {
-        bool runFailed = module.FailedTests > 0 || module.ExitCode != 0;
+        bool runFailed = IsModuleFailed(module);
         var builder = new StringBuilder();
         builder.Append("## ").Append(runFailed ? "❌" : "✅").Append(' ')
             .Append(EscapeCell(module.AssemblyName)).Append(" (")

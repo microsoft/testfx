@@ -1,6 +1,8 @@
 #nullable enable
 static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsSummaryReporter.GetNonEmptyShardGroups(System.Collections.Generic.IReadOnlyList<Microsoft.Testing.Extensions.CiRunSummaryModule!>! modules) -> System.Collections.Generic.HashSet<string!>!
+static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsSummaryReporter.IsAggregateRunFailure(Microsoft.Testing.Extensions.CiRunSummaryAggregate! aggregate, System.Collections.Generic.HashSet<string!>! nonEmptyShardGroups) -> bool
 static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsSummaryReporter.IsEmptyShard(Microsoft.Testing.Extensions.CiRunSummaryModule! module, System.Collections.Generic.HashSet<string!>! nonEmptyShardGroups) -> bool
+static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsSummaryReporter.IsModuleExitCodeFailure(Microsoft.Testing.Extensions.CiRunSummaryModule! module, System.Collections.Generic.HashSet<string!>! nonEmptyShardGroups, bool? emptyShard = null) -> bool
 const Microsoft.Testing.Platform.Helpers.EnvironmentVariableConstants.TESTINGPLATFORM_SHARD_GROUP_ID = "TESTINGPLATFORM_SHARD_GROUP_ID" -> string!
 const Microsoft.Testing.Platform.Helpers.EnvironmentVariableConstants.TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN = "TESTINGPLATFORM_TESTHOSTORCHESTRATORCHAIN" -> string!
 static Microsoft.Testing.Platform.OutputDevice.TargetFrameworkParser.GetTargetFrameworkFromAssembly(System.Reflection.Assembly? entryAssembly) -> string?
@@ -39,3 +41,5 @@ static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsAnnotationR
 static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistoryStore.AggregateStats(Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistorySnapshot! snapshot, Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistoryScope scope, int? historyWindowInRuns = null) -> System.Collections.Generic.IReadOnlyDictionary<(string! TestId, string! FullyQualifiedName, string! DisplayName), Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsHistoryStats>!
 Microsoft.Testing.Extensions.GitHubActionsReport.DisabledGitHubActionsHistoryService.HistoryWindowInRuns.get -> int?
 Microsoft.Testing.Extensions.GitHubActionsReport.IGitHubActionsHistoryService.HistoryWindowInRuns.get -> int?
+static Microsoft.Testing.Extensions.SummaryReporterHelpers.AppendOverflowFooter(System.Text.StringBuilder! builder, int totalCount, int listedCount) -> void
+static Microsoft.Testing.Extensions.GitHubActionsReport.GitHubActionsSummaryReporter.ShortenSummaryTestLabel(string! label) -> string!

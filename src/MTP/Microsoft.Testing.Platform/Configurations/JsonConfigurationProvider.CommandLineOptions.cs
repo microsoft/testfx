@@ -167,16 +167,9 @@ internal sealed partial class JsonConfigurationSource
                 }
                 else
                 {
-                    // Indexed entry. The sub-key MUST be a single non-negative integer; anything else
-                    // (a name, or a name plus more colons, or an integer plus more colons) implies a
-                    // nested object or an array of objects, neither of which is supported.
-                    int nestedColon = subKey.IndexOf(PlatformConfigurationConstants.KeyDelimiter, StringComparison.Ordinal);
-                    if (nestedColon >= 0)
-                    {
-                        ThrowEntryMustBeScalarOrArray(kvp.Key, sectionName);
-                    }
-
-                    if (!int.TryParse(subKey, NumberStyles.None, CultureInfo.InvariantCulture, out int idx))
+                    // Require canonical array indices so keys such as "0" and "00" cannot overwrite one another.
+                    if (!int.TryParse(subKey, NumberStyles.None, CultureInfo.InvariantCulture, out int idx)
+                        || subKey != idx.ToString(CultureInfo.InvariantCulture))
                     {
                         ThrowEntryMustBeScalarOrArray(kvp.Key, sectionName);
                     }

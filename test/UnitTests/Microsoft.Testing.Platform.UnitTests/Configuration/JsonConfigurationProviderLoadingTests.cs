@@ -37,6 +37,22 @@ public sealed class JsonConfigurationProviderLoadingTests
     }
 
     [TestMethod]
+    [DataRow("[1,2]", "Array")]
+    [DataRow("\"x\"", "String")]
+    [DataRow("1", "Number")]
+    [DataRow("true", "True")]
+    [DataRow("false", "False")]
+    [DataRow("null", "Null")]
+    public async Task LoadAsync_NonObjectRoot_ReportsJsonKind(string json, string kind)
+    {
+        JsonConfigurationSource.JsonConfigurationProvider provider = CreateProvider(CreateFileSystem(json), null);
+
+        FormatException exception = await Assert.ThrowsExactlyAsync<FormatException>(provider.LoadAsync);
+
+        Assert.AreEqual($"Top-level JSON element must be an object. Instead, '{kind}' was found", exception.Message);
+    }
+
+    [TestMethod]
     public async Task LoadAsync_DefaultFileName_IsBuiltFromTestApplicationPathWithoutExtension()
     {
         string expected = Path.Combine("dir", "My.Tests") + PlatformConfigurationConstants.PlatformConfigSuffixFileName;

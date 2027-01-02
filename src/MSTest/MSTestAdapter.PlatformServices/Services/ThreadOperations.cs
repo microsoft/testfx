@@ -18,14 +18,24 @@ internal sealed class ThreadOperations : IThreadOperations
     /// <param name="timeout">Timeout for the specified action in milliseconds.</param>
     /// <param name="cancelToken">Token to cancel the execution.</param>
     /// <returns>Returns true if the action executed before the timeout. returns false otherwise.</returns>
-    public bool Execute(Action action, int timeout, CancellationToken cancelToken) =>
+    public bool Execute(Action action, int timeout, CancellationToken cancelToken)
+    {
 #if NETFRAMEWORK
-        ExecuteWithCustomThread(action, timeout, cancelToken);
+        return ExecuteWithCustomThread(action, timeout, cancelToken);
 #else
-        RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA
-            ? ExecuteWithCustomThread(action, timeout, cancelToken)
-            : ExecuteWithThreadPool(action, timeout, cancelToken);
+        // IDE0046 is suppressed on purpose: a conditional expression's forced-false mutant would be equivalent on the
+        // Linux mutation run, so the guard stays an 'if' whose negation is measured.
+#pragma warning disable IDE0046 // Convert to conditional expression
+        // Stryker disable once Logical,Equality,Block: only Windows threads can be STA, so on the Linux mutation runners these variants still select the thread pool and the STA body never runs.
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows) && Thread.CurrentThread.GetApartmentState() == ApartmentState.STA)
+        {
+            return ExecuteWithCustomThread(action, timeout, cancelToken);
+        }
+#pragma warning restore IDE0046 // Convert to conditional expression
+
+        return ExecuteWithThreadPool(action, timeout, cancelToken);
 #endif
+    }
 
 #if !NETFRAMEWORK
     private static bool ExecuteWithThreadPool(Action action, int timeout, CancellationToken cancellationToken)
@@ -45,6 +55,7 @@ internal sealed class ThreadOperations : IThreadOperations
     }
 #endif
 
+    // Stryker disable once all: on .NET this method only runs on Windows STA threads; the mutation run targets .NET on Linux, where it is unreachable.
     [SupportedOSPlatform("windows")]
     private static bool ExecuteWithCustomThread(Action action, int timeout, CancellationToken cancellationToken)
     {

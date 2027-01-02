@@ -29,6 +29,14 @@ if (MSTest.Analyzers.Test.AnalyzerProcessCompatibilityTests.TryRunControlledChil
 }
 #endif
 
+#if TESTFX_MSBUILD_CHILD_PROBES
+if (args is [Microsoft.Testing.Platform.MSBuild.UnitTests.LinkedNamedPipeProtocolTests.RunLongRunningFaultChildArgument])
+{
+    await Microsoft.Testing.Platform.MSBuild.UnitTests.LinkedNamedPipeProtocolTests.RunLongRunningFaultChildAsync();
+    return 0;
+}
+#endif
+
 string? resultsDirectory = Environment.GetEnvironmentVariable("TEST_UNDECLARED_OUTPUTS_DIR");
 if (resultsDirectory is not null && !args.Contains("--results-directory", StringComparer.Ordinal))
 {

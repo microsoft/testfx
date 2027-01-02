@@ -119,11 +119,45 @@ public sealed class CommandLineTests
     [DataRow("abc\"", "abc\"")]
     [DataRow("\"abc\"", "abc")]
     [DataRow("\"a\\`b\"", "a`b")]
+    [DataRow("\"a\\\\$b\"", @"a\$b")]
+    [DataRow("\"\\\\`\"", @"\`")]
+    [DataRow("\"\\\\\\\\$\"", @"\\$")]
+    [DataRow("\"\\q\\$\"", @"\q$")]
+    [DataRow("'", "'")]
+    [DataRow("\"", "\"")]
+    [DataRow("''", "")]
+    [DataRow("\"\"", "")]
     public void Parser_QuotesAreOnlyStrippedWhenBothEndsAreQuoted(string argument, string expected)
     {
         CommandLineParseResult result = CommandLineParser.Parse(["--option1", argument], new SystemEnvironment());
 
         Assert.AreEqual(new CommandLineParseResult(null, [new CommandLineParseOption("option1", [expected])], []), result);
+    }
+
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public void Parser_EmptyResponseFilePath_ReturnsError(bool nested)
+    {
+        string? path = nested ? Path.GetTempFileName() : null;
+        try
+        {
+            if (path is not null)
+            {
+                File.WriteAllText(path, "@");
+            }
+
+            CommandLineParseResult result = CommandLineParser.Parse([$"@{path}"], new SystemEnvironment());
+
+            Assert.AreEqual("The response file '' was not found", Assert.ContainsSingle(result.Errors));
+        }
+        finally
+        {
+            if (path is not null)
+            {
+                File.Delete(path);
+            }
+        }
     }
 
     [TestMethod]

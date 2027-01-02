@@ -117,3 +117,25 @@ Run these cases with the normal job after building the benchmark project:
 Use `--job short` only for executable/export smoke validation. Scheduled wildcard
 collection includes these cases automatically; compare the same parameter value
 across matched revisions and environments, not one distribution against another.
+
+### MTP property-bag lookups
+
+`PropertyBagLookupBenchmarks` isolates the file-location lookup used by MTP's
+GitHub Actions reporting consumers. It prebuilds bags with eight or 32
+metadata properties, one passed state property, and an optional file location.
+The location is added before metadata so a successful lookup visits all metadata
+in the current linked-list representation; absent-location cases measure misses.
+Bag construction and reporter I/O are outside the measured operation.
+
+These four cases provide baselines, not a production optimization. Compare only
+the same parameter values across matched revisions and environments. See the
+[research and decision record](../../docs/decisions/property-bag-lookup-benchmarks.md).
+
+After building the benchmark project, run the normal job:
+
+```powershell
+.\.dotnet\dotnet.exe run --project test\Performance\MSTest.Performance.Benchmarks -c Release --no-build -- --filter "*PropertyBagLookupBenchmarks*" --exporters JSON --buildTimeout 600
+```
+
+On Linux/macOS, use `./.dotnet/dotnet` with forward-slash paths. The scheduled
+wildcard collector includes these cases without a workflow change.

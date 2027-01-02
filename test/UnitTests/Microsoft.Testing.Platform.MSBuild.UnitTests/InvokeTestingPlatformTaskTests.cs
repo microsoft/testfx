@@ -1464,26 +1464,15 @@ public sealed class InvokeTestingPlatformTaskTests
     [TestMethod]
     public void AddAppHostDotnetRootEnvironmentVariable_SkipsAnExplicitHostWithoutDirectory()
     {
+        const string Host = "relative-dotnet-host";
         using AppHostTaskFixture fixture = new();
-        using TestableInvokeTestingPlatformTask task = fixture.CreateTask();
-        string host = $"testfx-relative-host-{Guid.NewGuid():N}";
-        using (File.Open(host, FileMode.CreateNew))
-        {
-        }
+        using TestableInvokeTestingPlatformTask task = fixture.CreateTask(new StubFileSystem { ExistingPaths = { Host } });
+        task.DotnetHostPath = new TaskItem(Host);
+        task.EnvironmentVariables = ["CUSTOM_VARIABLE=value"];
 
-        try
-        {
-            task.DotnetHostPath = new TaskItem(host);
-            task.EnvironmentVariables = ["CUSTOM_VARIABLE=value"];
+        task.InvokeAddAppHostDotnetRootEnvironmentVariable();
 
-            task.InvokeAddAppHostDotnetRootEnvironmentVariable();
-
-            Assert.AreSequenceEqual(["CUSTOM_VARIABLE=value"], task.EnvironmentVariables);
-        }
-        finally
-        {
-            File.Delete(host);
-        }
+        Assert.AreSequenceEqual(["CUSTOM_VARIABLE=value"], task.EnvironmentVariables);
     }
 
     [TestMethod]
@@ -1802,13 +1791,15 @@ public sealed class InvokeTestingPlatformTaskTests
         {
             Directory.CreateDirectory(DotnetRoot);
             File.WriteAllText(Path.Combine(DotnetRoot, $"apphost{_appHostExtension}"), string.Empty);
-            File.WriteAllText(Path.Combine(DotnetRoot, RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet"), string.Empty);
+            File.WriteAllText(DotnetHostPath, string.Empty);
         }
 
         public string DotnetRoot { get; } = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
 
+        private string DotnetHostPath => Path.Combine(DotnetRoot, RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet");
+
         public TestableInvokeTestingPlatformTask CreateTask(IFileSystem? fileSystem = null)
-            => new(fileSystem ?? new StubFileSystem())
+            => new(fileSystem ?? new StubFileSystem { ExistingPaths = { DotnetHostPath } })
             {
                 TargetPath = new TaskItem(Path.Combine(DotnetRoot, $"apphost{_appHostExtension}")),
                 TargetDir = new TaskItem($"{DotnetRoot}{Path.DirectorySeparatorChar}"),
@@ -1817,7 +1808,7 @@ public sealed class InvokeTestingPlatformTaskTests
                 UseAppHost = new TaskItem("true"),
                 IsExecutable = new TaskItem("true"),
                 TestArchitecture = new TaskItem(RuntimeInformation.ProcessArchitecture.ToString()),
-                DotnetHostPath = new TaskItem(Path.Combine(DotnetRoot, RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "dotnet.exe" : "dotnet")),
+                DotnetHostPath = new TaskItem(DotnetHostPath),
             };
 
         public void Dispose() => Directory.Delete(DotnetRoot, recursive: true);

@@ -71,11 +71,39 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
 
                 break;
 
+            // Note: A property expression does not change what its node value matches, so '**[Key=Value]'
+            //       is a multi-level wildcard and must follow the same rules as a bare '**'.
+            case ValueAndPropertyExpression { Value: var valueExpr }:
+                ValidateExpression(valueExpr, isMatchAllAllowed);
+                break;
+
             case ValueExpression vExpr when vExpr.Value.IndexOf(PathSeparator) >= 0:
                 throw new ArgumentException(string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterCannotContainSlashCharacterErrorMessage, vExpr.Value));
 
             case ValueExpression vExpr when vExpr.Value.Equals(AllNodesBelowRegexString, StringComparison.Ordinal) && !isMatchAllAllowed:
                 throw new ArgumentException(PlatformResources.TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage);
+        }
+    }
+
+    // Whether the expression only combines property comparisons (Key=Value or Key!=Value) with '&', '|' and '!'.
+    private static bool IsPropertyExpression(FilterExpression expr)
+    {
+        switch (expr)
+        {
+            case PropertyExpression:
+                return true;
+            case OperatorExpression { SubExpressions: var subExprs }:
+                for (int i = 0; i < subExprs.Count; i++)
+                {
+                    if (!IsPropertyExpression(subExprs[i]))
+                    {
+                        return false;
+                    }
+                }
+
+                return true;
+            default:
+                return false;
         }
     }
 
@@ -116,10 +144,12 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
                 FilterExpression valueExpr = expr.Pop();
                 FilterExpression propExpr = expr.Pop();
 
+                // Note: Both sides of a comparison are plain values, so for instance [P=(X|Y)] or [P=X=Y] are invalid.
                 if (propExpr is not ValueExpression propValueExpr ||
                     valueExpr is not ValueExpression valueValueExpr)
                 {
-                    throw new InvalidOperationException();
+                    throw new InvalidOperationException(
+                        string.Format(CultureInfo.InvariantCulture, PlatformResources.TreeNodeFilterInvalidPropertyExpressionErrorMessage, filter));
                 }
 
                 FilterExpression filterExpression = new PropertyExpression(propValueExpr, valueValueExpr);
@@ -150,9 +180,15 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
         int i = 0;
         StringBuilder lastStringTokenBuilder = new();
         int openedSquareBrackets = 0;
+        bool isPreviousCharacterAnOpenParenthesis = false;
 
         while (i < filter.Length)
         {
+            // Note: Only an unescaped '(' starts an expression. An escaped '\(' is part of a value,
+            //       so it must not turn a following '!' into a NOT operator.
+            bool isAfterOpenParenthesis = isPreviousCharacterAnOpenParenthesis;
+            isPreviousCharacterAnOpenParenthesis = false;
+
             switch (filter[i])
             {
                 case '\\':
@@ -198,8 +234,11 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
 
                     break;
 
-                case '=':
                 case '(':
+                    isPreviousCharacterAnOpenParenthesis = true;
+                    goto case '=';
+
+                case '=':
                 case ')':
                 case '|':
                 case '&':
@@ -225,10 +264,11 @@ public sealed partial class TreeNodeFilter : ITestExecutionFilter
                         yield return "!=";
                         i++;
                     }
-                    else if (i - 1 >= 0 && filter[i - 1] == '(')
+                    else if (isAfterOpenParenthesis)
                     {
                         // Note: If we have a ! at the start of an expression, we should
-                        //       treat it as a NOT operator.
+                        //       treat it as a NOT operator. The '(' token was just yielded,
+                        //       so there is no pending value text to flush.
                         yield return "!";
                     }
                     else

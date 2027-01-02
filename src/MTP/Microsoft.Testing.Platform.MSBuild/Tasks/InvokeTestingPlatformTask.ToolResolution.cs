@@ -147,7 +147,7 @@ public partial class InvokeTestingPlatformTask
         if (TestingPlatformDisableAppHostDotnetRoot
             || TryGetRunCommand() is null
             || DotnetHostPath is null
-            || !File.Exists(DotnetHostPath.ItemSpec)
+            || !_fileSystem.Exist(DotnetHostPath.ItemSpec)
             || !IsCurrentProcessArchitectureCompatible(currentProcessArchitecture))
         {
             return;

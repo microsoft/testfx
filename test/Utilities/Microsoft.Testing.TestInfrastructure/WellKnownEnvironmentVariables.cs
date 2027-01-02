@@ -91,6 +91,7 @@ public static class WellKnownEnvironmentVariables
         // Azure DevOps output device opt-out. Tests inject this explicitly when needed, so we
         // keep the parent process value from bleeding into child test hosts.
         "TESTINGPLATFORM_AZDO_OUTPUT",
+        "TESTINGPLATFORM_AZDO_HISTORY_SOURCE",
 
         // Diagnostics
         "TESTINGPLATFORM_DIAGNOSTIC",

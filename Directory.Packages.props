@@ -53,8 +53,11 @@
     <MicrosoftPlaywrightVersion>1.66.1</MicrosoftPlaywrightVersion>
     <MicrosoftTestingExtensionsFakesVersion>18.1.1</MicrosoftTestingExtensionsFakesVersion>
     <!-- OpenTelemetry and OpenTelemetry.Exporter.OpenTelemetryProtocol ship in lockstep: the exporter
-         requires the matching OpenTelemetry version, so bumping only one fails restore with NU1605. -->
-    <OpenTelemetryVersion>1.22.0</OpenTelemetryVersion>
+         requires the matching OpenTelemetry version, so bumping only one fails restore with NU1605.
+         Stay on 1.20.x: OpenTelemetry 1.21.0+ depends on Microsoft.Extensions.* / System.Diagnostics.DiagnosticSource
+         11.0 for .NET Framework and .NET Standard, which would force .NET 11 packages onto consumers of MSTest and
+         Microsoft.Testing.Platform extensions (https://github.com/microsoft/testfx/issues/13218). -->
+    <OpenTelemetryVersion>1.20.1</OpenTelemetryVersion>
     <!-- Microsoft.Testing.Internal.Framework is an internal-only NuGet (consumed by tests that
          opt into UseInternalTestFramework via TestFramework.ForTestingMSTest); there is no public
          stable release on nuget.org. Promote when the internal feed ships a non-preview version.
@@ -94,8 +97,7 @@
     <PackageVersion Include="Microsoft.Extensions.AI" Version="$(DotNetExtensionsPackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.AI.OpenAI" Version="$(DotNetExtensionsPackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Configuration.Abstractions" Version="$(DotNetRuntimePackagesVersion)" />
-    <!-- Match the minimum required by OpenTelemetry.Api.ProviderBuilderExtensions. -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="$(DotNetRuntimePackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="$(DotNetRuntimePackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="$(DotNetRuntimePackagesVersion)" />
     <PackageVersion Include="Microsoft.Extensions.Logging" Version="$(DotNetRuntimePackagesVersion)" />
@@ -132,7 +134,7 @@
     <PackageVersion Include="Microsoft.Extensions.Resilience" Version="$(DotNetExtensionsPackagesVersion)" />
     <!-- Previously pinned to 4.18.4 to avoid SponsorLink (4.20.0–4.20.x); resolved in 4.20.72 -->
     <PackageVersion Include="Moq" Version="4.20.72" />
-    <PackageVersion Include="MSBuild.StructuredLogger" Version="2.3.269" />
+    <PackageVersion Include="MSBuild.StructuredLogger" Version="2.3.285" />
     <PackageVersion Include="MSTest.Analyzers" Version="$(MSTestVersion)" />
     <PackageVersion Include="MSTest.TestAdapter" Version="$(MSTestVersion)" />
     <PackageVersion Include="MSTest.TestFramework" Version="$(MSTestVersion)" />

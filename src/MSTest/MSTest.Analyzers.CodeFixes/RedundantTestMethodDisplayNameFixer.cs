@@ -63,25 +63,6 @@ public sealed class RedundantTestMethodDisplayNameFixer : CodeFixProvider
         // Stryker disable once Boolean: ConfigureAwait only controls SynchronizationContext capture; the code fix result is identical.
         SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
 
-        if (displayNameArgument.Parent is not AttributeArgumentListSyntax argumentList)
-        {
-            return document;
-        }
-
-        // If 'DisplayName' is the only argument, remove the whole argument list so we don't leave empty parentheses.
-        if (argumentList.Arguments.Count == 1)
-        {
-            SyntaxNode newRoot = root.RemoveNode(argumentList, SyntaxRemoveOptions.KeepNoTrivia)!;
-            return document.WithSyntaxRoot(newRoot);
-        }
-
-        AttributeArgumentListSyntax? newArgumentList = argumentList.RemoveNode(displayNameArgument, SyntaxRemoveOptions.KeepNoTrivia);
-        if (newArgumentList is not null)
-        {
-            SyntaxNode newRoot = root.ReplaceNode(argumentList, newArgumentList);
-            return document.WithSyntaxRoot(newRoot);
-        }
-
-        return document;
+        return SyntaxRemovalHelper.RemoveArgumentFromList(document, root, displayNameArgument);
     }
 }

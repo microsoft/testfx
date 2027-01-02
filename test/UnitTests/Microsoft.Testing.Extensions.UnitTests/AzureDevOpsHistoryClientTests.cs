@@ -15,6 +15,67 @@ namespace Microsoft.Testing.Extensions.UnitTests;
 public sealed class AzureDevOpsHistoryClientTests
 {
     [TestMethod]
+    public async Task GetAnalyticsHistoryAsync_CombinesPagedOutcomeCountsAndWeightedDurationsByTest()
+    {
+        const string Endpoint = "https://analytics.dev.azure.com/example/testfx/_odata/v4.0-preview/TestResults";
+        ScriptedHandler handler = new(
+            () => Response(HttpStatusCode.OK, """
+                {
+                  "value": [
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Passed","Bucket":0,"Count":8},
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Passed","Bucket":1.0,"Count":95},
+                    {"Test":{"FullyQualifiedTestName":"Suite.Second"},"Outcome":"Failed","Bucket":12,"Count":2}
+                  ],
+                  "@odata.nextLink": "?$skiptoken=page2"
+                }
+                """),
+            () => Response(HttpStatusCode.OK, """
+                {"value":[
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Failed","Bucket":4,"Count":4},
+                    {"Test":{"FullyQualifiedTestName":"Suite.First"},"Outcome":"Failed","Bucket":9,"Count":1}
+                ]}
+                """));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+        DateTimeOffset end = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        AzureDevOpsHistoryQuery query = new("https://dev.azure.com/example/", "testfx", "token", "209", end.AddDays(-1), end);
+
+        (Dictionary<string, FlakyStats> flaky, Dictionary<string, DurationHistoryStats> durations) =
+            await client.GetAnalyticsHistoryAsync(query, "Tests'Name", collectDurations: true, CancellationToken.None);
+
+        Assert.AreSequenceEqual(
+            [("Suite.First", 103, 5), ("Suite.Second", 0, 2)],
+            flaky.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => (pair.Key, pair.Value.PassCount, pair.Value.FailCount)));
+        Assert.AreSequenceEqual(
+            [("Suite.First", 100, 100d, 400d), ("Suite.Second", 2, 1200d, 1200d)],
+            durations.OrderBy(static pair => pair.Key, StringComparer.Ordinal).Select(static pair => (pair.Key, pair.Value.SampleCount, pair.Value.P95Milliseconds, pair.Value.P99Milliseconds)));
+        Assert.HasCount(2, handler.Requests);
+        Assert.AreEqual(Endpoint, handler.Requests[0].RequestUri!.GetLeftPart(UriPartial.Path));
+        Assert.AreEqual(Endpoint + "?$skiptoken=page2", handler.Requests[1].RequestUri!.AbsoluteUri);
+        Assert.AreEqual("Bearer", handler.Requests[0].Headers.Authorization!.Scheme);
+        Assert.AreEqual("token", handler.Requests[0].Headers.Authorization!.Parameter);
+        Assert.AreEqual(
+            "filter(Pipeline/PipelineId eq 209 and (Test/ContainerName eq 'Tests''Name.dll' or Test/ContainerName eq 'Tests''Name.exe') and CompletedDate ge 2026-12-21T12:00:00.0000000Z and CompletedDate lt 2026-12-22T12:00:00.0000000Z and (Outcome eq 'Passed' or Outcome eq 'Failed'))/compute(ceiling(DurationSeconds mul 10) as Bucket)/groupby((Test/FullyQualifiedTestName,Outcome,Bucket),aggregate($count as Count))",
+            GetQueryParameter(handler.Requests[0], "$apply"));
+    }
+
+    [TestMethod]
+    [DataRow("https://analytics.dev.azure.com/other/testfx/_odata/v4.0-preview/TestResults")]
+    [DataRow("https://unrelated.example/example/testfx/_odata/v4.0-preview/TestResults")]
+    public async Task GetAnalyticsHistoryAsync_DoesNotSendJobTokenOutsideQueryEndpoint(string continuation)
+    {
+        ScriptedHandler handler = new(() => Response(HttpStatusCode.OK, $$"""{"value":[],"@odata.nextLink":"{{continuation}}"}"""));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+        DateTimeOffset end = new(2026, 12, 22, 12, 0, 0, TimeSpan.Zero);
+        AzureDevOpsHistoryQuery query = new("https://dev.azure.com/example/", "testfx", "token", "209", end.AddDays(-1), end);
+
+        await Assert.ThrowsExactlyAsync<FormatException>(() => client.GetAnalyticsHistoryAsync(query, "Tests", collectDurations: false, CancellationToken.None));
+
+        Assert.HasCount(1, handler.Requests);
+    }
+
+    [TestMethod]
     public async Task GetRunsAsync_UsesDefinitionsQueryParameterAndExpectedHeadersAsync()
     {
         Queue<HttpResponseMessage> responses = new([
@@ -39,22 +100,67 @@ public sealed class AzureDevOpsHistoryClientTests
     public async Task GetRunsAsync_PagesUntilMaximumRunCountIsReachedAsync()
     {
         Queue<HttpResponseMessage> responses = new([
-            CreateRunsResponse(Enumerable.Range(1, 200).Select(static i => $"https://example/_apis/test/Runs/{i}").ToArray()),
-            CreateRunsResponse(Enumerable.Range(201, 50).Select(static i => $"https://example/_apis/test/Runs/{i}").ToArray()),
+            CreateRunsResponse(Enumerable.Range(1, 100).Select(static i => $"https://example/_apis/test/Runs/{i}").ToArray()),
+            CreateRunsResponse(Enumerable.Range(101, 50).Select(static i => $"https://example/_apis/test/Runs/{i}").ToArray()),
         ]);
         RecordingHttpMessageHandler handler = new(responses);
         using HttpClient httpClient = new(handler);
         AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), httpClient);
 
-        IReadOnlyList<AzureDevOpsTestRun> runs = await client.GetRunsAsync(CreateQuery(), 250, CancellationToken.None).ConfigureAwait(false);
+        IReadOnlyList<AzureDevOpsTestRun> runs = await client.GetRunsAsync(CreateQuery(), 150, CancellationToken.None).ConfigureAwait(false);
 
-        Assert.HasCount(250, runs);
+        Assert.AreSequenceEqual(Enumerable.Range(1, 150).Select(static i => $"https://example/_apis/test/Runs/{i}"), runs.Select(static run => run.Url));
         Assert.HasCount(2, handler.Requests);
-        Uri firstRequestUri = handler.Requests[0].RequestUri!;
-        Assert.Contains("$top=200", firstRequestUri.Query);
-        Uri secondRequestUri = handler.Requests[1].RequestUri!;
-        Assert.Contains("$skip=200", secondRequestUri.Query);
-        Assert.Contains("$top=50", secondRequestUri.Query);
+
+        // Azure DevOps rejects a runs query whose $top is above 100 with HTTP 500.
+        Assert.AreEqual("100", GetQueryParameter(handler.Requests[0], "$top"));
+        Assert.AreEqual("0", GetQueryParameter(handler.Requests[0], "$skip"));
+        Assert.AreEqual("50", GetQueryParameter(handler.Requests[1], "$top"));
+        Assert.AreEqual("100", GetQueryParameter(handler.Requests[1], "$skip"));
+    }
+
+    [TestMethod]
+    public async Task GetRunsAsync_SplitsWindowIntoSevenDaySlicesFromNewestToOldest()
+    {
+        ScriptedHandler handler = new([.. Enumerable.Repeat<Func<HttpResponseMessage>>(() => CreateRunsResponse(), 5)]);
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+        DateTimeOffset max = new(2025, 05, 16, 12, 0, 0, TimeSpan.Zero);
+        AzureDevOpsHistoryQuery query = new("https://dev.azure.com/example/", "testfx", "token", "123", max.AddDays(-30), max);
+
+        Assert.IsEmpty(await client.GetRunsAsync(query, 501, CancellationToken.None));
+
+        // Azure DevOps rejects a runs query whose date range exceeds 7 days with HTTP 400.
+        Assert.AreSequenceEqual(
+            [
+                (max.AddDays(-7), max),
+                (max.AddDays(-14), max.AddDays(-7)),
+                (max.AddDays(-21), max.AddDays(-14)),
+                (max.AddDays(-28), max.AddDays(-21)),
+                (max.AddDays(-30), max.AddDays(-28)),
+            ],
+            handler.Requests.Select(static request => (
+                DateTimeOffset.Parse(GetQueryParameter(request, "minLastUpdatedDate"), CultureInfo.InvariantCulture),
+                DateTimeOffset.Parse(GetQueryParameter(request, "maxLastUpdatedDate"), CultureInfo.InvariantCulture))));
+        Assert.IsTrue(handler.Requests.All(static request => GetQueryParameter(request, "definitions") == "123" && GetQueryParameter(request, "$top") == "100"));
+    }
+
+    [TestMethod]
+    public async Task GetRunsAsync_DeduplicatesBoundaryRunsAndStopsOnceOlderSlicesFillTheCap()
+    {
+        ScriptedHandler handler = new(
+            () => CreateRunsResponse("https://example/run/newest", "https://example/run/boundary"),
+            () => CreateRunsResponse("https://example/run/boundary", "https://example/run/older", "https://example/run/oldest"));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+        DateTimeOffset max = new(2025, 05, 16, 12, 0, 0, TimeSpan.Zero);
+        AzureDevOpsHistoryQuery query = new("https://dev.azure.com/example/", "testfx", "token", "123", max.AddDays(-21), max);
+
+        IReadOnlyList<AzureDevOpsTestRun> runs = await client.GetRunsAsync(query, 3, CancellationToken.None);
+
+        Assert.AreSequenceEqual(["https://example/run/newest", "https://example/run/boundary", "https://example/run/older"], runs.Select(static run => run.Url));
+        Assert.HasCount(2, handler.Requests);
+        Assert.AreEqual("1", GetQueryParameter(handler.Requests[1], "$top"));
     }
 
     [TestMethod]
@@ -318,6 +424,24 @@ public sealed class AzureDevOpsHistoryClientTests
     }
 
     [TestMethod]
+    public async Task GetRunsAsync_FullPageIgnoringSkipStopsOnceNoNewRunIsReturned()
+    {
+        string[] runUrls = [.. Enumerable.Range(1, 100).Select(static i => $"https://example/run/{i}")];
+        ScriptedHandler handler = new(
+            () => CreateRunsResponse(runUrls),
+            () => CreateRunsResponse(runUrls),
+            () => CreateRunsResponse(runUrls));
+        using HttpClient http = new(handler);
+        AzureDevOpsHistoryClient client = new(new TestTask(), new TestClock(), http);
+
+        IReadOnlyList<AzureDevOpsTestRun> runs = await client.GetRunsAsync(CreateQuery(), 300, CancellationToken.None);
+
+        Assert.AreSequenceEqual(runUrls, runs.Select(run => run.Url));
+        Assert.HasCount(2, handler.Requests);
+        Assert.AreEqual("100", GetQueryParameter(handler.Requests[1], "$skip"));
+    }
+
+    [TestMethod]
     public async Task GetRunsAsync_FullPageWithoutContinuationAfterContinuationStops()
     {
         ScriptedHandler handler = new(
@@ -337,7 +461,7 @@ public sealed class AzureDevOpsHistoryClientTests
     [TestMethod]
     public void CreateRunsRequestUri_SkipFormMatchesAzureDevOpsContract()
         => Assert.AreEqual(
-            "https://dev.azure.com/example/testfx/_apis/test/Runs?minLastUpdatedDate=2025-05-01T00%3A00%3A00.0000000%2B00%3A00&maxLastUpdatedDate=2025-05-16T00%3A00%3A00.0000000%2B00%3A00&definitions=123&automated=true&$top=50&$skip=25&api-version=7.1",
+            "https://dev.azure.com/example/testfx/_apis/test/Runs?minLastUpdatedDate=2025-05-09T00%3A00%3A00.0000000%2B00%3A00&maxLastUpdatedDate=2025-05-16T00%3A00%3A00.0000000%2B00%3A00&definitions=123&automated=true&$top=50&$skip=25&api-version=7.1",
             AzureDevOpsHistoryClient.CreateRunsRequestUri(CreateQuery(), 25, 50));
 
     [TestMethod]
@@ -419,8 +543,12 @@ public sealed class AzureDevOpsHistoryClientTests
         return response;
     }
 
+    // NOTE: The window fits in a single Azure DevOps runs query (at most 7 days), so each page maps to one request.
     private static AzureDevOpsHistoryQuery CreateQuery()
-        => new("https://dev.azure.com/example/", "testfx", "token", "123", new DateTimeOffset(2025, 05, 01, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2025, 05, 16, 0, 0, 0, TimeSpan.Zero));
+        => new("https://dev.azure.com/example/", "testfx", "token", "123", new DateTimeOffset(2025, 05, 09, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2025, 05, 16, 0, 0, 0, TimeSpan.Zero));
+
+    private static string GetQueryParameter(HttpRequestMessage request, string name)
+        => Uri.UnescapeDataString(request.RequestUri!.Query.TrimStart('?').Split('&').Single(parameter => parameter.StartsWith(name + "=", StringComparison.Ordinal)).Substring(name.Length + 1));
 
     private static HttpResponseMessage CreateRunsResponse(params string[] runUrls)
         => new(HttpStatusCode.OK)

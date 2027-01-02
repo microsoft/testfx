@@ -359,7 +359,7 @@
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for console mode.</source>
-        <target state="new">Creates the right test execution filter for console mode.</target>
+        <target state="translated">Konsol modu için doğru test yürütme filtresini oluşturur.</target>
         <note />
       </trans-unit>
       <trans-unit id="ConsoleTestExecutionFilterFactoryDisplayName">
@@ -716,7 +716,7 @@
       </trans-unit>
       <trans-unit id="JsonConfigurationSectionEntryMustNotBeNullOrEmptyErrorMessage">
         <source>The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</source>
-        <target state="new">The entry '{0}' under section '{1}' in the testconfig.json file ('{2}') must provide a non-null, non-empty scalar value.</target>
+        <target state="translated">testconfig.json dosyasında ('{2}') '{1}'. bölümün altında '{0}' girdi null olmayan ve boş olmayan bir skaler değer sağlamalıdır.</target>
         <note>{0} is the entry name relative to the section. {1} is the section name. {2} is the path to the testconfig.json file. {Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="JsonConfigurationSectionMustBeAnObjectErrorMessage">
@@ -1134,7 +1134,7 @@ Geçerli değerler atlanan testleri çalıştırma sayımında hesaba katan, dol
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDescription">
         <source>Creates the right test execution filter for server mode.</source>
-        <target state="new">Creates the right test execution filter for server mode.</target>
+        <target state="translated">Sunucu modu için doğru test yürütme filtresini oluşturur.</target>
         <note />
       </trans-unit>
       <trans-unit id="ServerTestExecutionFilterFactoryDisplayName">
@@ -1264,7 +1264,7 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
       </trans-unit>
       <trans-unit id="TestApplicationResultDescription">
         <source>Determine the result of the test application execution.</source>
-        <target state="new">Determine the result of the test application execution.</target>
+        <target state="translated">Test uygulamasının yürütme sonucunu belirleyin.</target>
         <note />
       </trans-unit>
       <trans-unit id="TestApplicationResultDisplayName">
@@ -1274,27 +1274,27 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultAlsoForcedErrorMessage">
         <source>Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</source>
-        <target state="new">Environment variable '{0}' is declared in both the 'environmentVariables' and 'environmentVariableDefaults' sections of the testconfig.json file. Declare it in only one of the two sections.</target>
+        <target state="translated">'{0}' ortam değişkeni, testconfig.json dosyasının hem 'environmentVariables' hem de 'environmentVariableDefaults' bölümlerinde bildirilmiş durumda. Bu değişkeni iki bölümden yalnızca birinde bildirin.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariables"}{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidNameErrorMessage">
         <source>Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</source>
-        <target state="new">Environment variable name '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file is invalid. Names must not contain '=' or null characters.</target>
+        <target state="translated">testconfig.json dosyasının 'environmentVariableDefaults' bölümünde bildirilen '{0}' ortam değişkeni adı geçersiz. Adlar '=' veya null karakterler içermemelidir.</target>
         <note>{0} is the invalid environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}{Locked="="}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultInvalidValueErrorMessage">
         <source>The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</source>
-        <target state="new">The value of environment variable '{0}' declared in the 'environmentVariableDefaults' section of the testconfig.json file must not contain null characters.</target>
+        <target state="translated">testconfig.json dosyasının 'environmentVariableDefaults' bölümünde bildirilen ortam değişkeni '{0}' değeri null karakterler içermemelidir.</target>
         <note>{0} is the environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultNameCannotBeEmptyErrorMessage">
         <source>Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</source>
-        <target state="new">Environment variable names declared in the 'environmentVariableDefaults' section of the testconfig.json file must not be empty.</target>
+        <target state="translated">testconfig.json dosyasının 'environmentVariableDefaults' bölümünde bildirilen ortam değişkeni adları boş olmamalıdır.</target>
         <note>{Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableDefaultReservedErrorMessage">
         <source>Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</source>
-        <target state="new">Environment variable '{0}' cannot be declared in the 'environmentVariableDefaults' section of the testconfig.json file because the platform reserves it for the test host controller.</target>
+        <target state="translated">'{0}' ortam değişkeni, platform bunu test ana bilgisayar denetleyicisi için ayırdığından testconfig.json dosyasının 'environmentVariableDefaults' bölümünde bildirilemez.</target>
         <note>{0} is the reserved environment variable name. {Locked="environmentVariableDefaults"}{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableInvalidNameErrorMessage">
@@ -1309,7 +1309,7 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDescription">
         <source>Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</source>
-        <target state="new">Applies environment variables and environment variable defaults declared in the testconfig.json file to the test host child process.</target>
+        <target state="translated">testconfig.json dosyasında bildirilen ortam değişkenlerini ve ortam değişkeni varsayılanlarını test ana bilgisayarı alt işlemine uygular.</target>
         <note>{Locked="testconfig.json"}</note>
       </trans-unit>
       <trans-unit id="TestConfigurationEnvironmentVariableProviderDisplayName">
@@ -1429,13 +1429,33 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
       </trans-unit>
       <trans-unit id="TreeNodeFilterDescription">
         <source>Use a tree filter to filter down the tests to execute.</source>
-        <target state="new">Use a tree filter to filter down the tests to execute.</target>
+        <target state="translated">Yürütülecek testleri filtrelemek için bir ağaç filtresi kullanın.</target>
         <note />
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterEmptyExpressionErrorMessage">
+        <source>Filter expression '{0}' contains an empty '{1}{2}' expression</source>
+        <target state="new">Filter expression '{0}' contains an empty '{1}{2}' expression</target>
+        <note>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterEscapeCharacterShouldNotBeLastErrorMessage">
         <source>An escape character should not terminate the filter string '{0}'</source>
         <target state="translated">Kaçış karakteri, '{0}' filtre dizesini sonlandırmamalıdır</target>
         <note>{0} is the filter expression string.</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterInvalidPropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</source>
+        <target state="new">Filter expression '{0}' contains an invalid property expression. A property expression can only combine comparisons such as 'Key=Value' or 'Key!=Value', for example 'A[(Key1=Value1)&amp;(Key2!=Value2)]'.</target>
+        <note>{0} is the filter expression string. {Locked="Key=Value"}{Locked="Key!=Value"}{Locked="A[(Key1=Value1)&amp;(Key2!=Value2)]"}</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterMissingOperandErrorMessage">
+        <source>Filter expression '{0}' is missing an operand for the '{1}' operator</source>
+        <target state="new">Filter expression '{0}' is missing an operand for the '{1}' operator</target>
+        <note>{0} is the filter expression string. {1} is the operator, one of &amp;, |, !, = or !=.</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterMissingOperatorErrorMessage">
+        <source>Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</source>
+        <target state="new">Filter expression '{0}' contains two operands that are not combined with an operator. Combine them with '&amp;' or '|', separate path segments with '/', or escape a special character with a backslash.</target>
+        <note>{0} is the filter expression string. {Locked="&amp;"}{Locked="|"}{Locked="/"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterOnlyLastLevelCanContainMutiLevelWildcardErrorMessage">
         <source>Only the final filter path can contain '**' wildcard</source>
@@ -1452,10 +1472,20 @@ Microsoft Test Platformu telemetrisi hakkında daha fazla bilgi edinin: https://
         <target state="translated">Geçersiz düğüm yolu, ilk karakter '{0}' olarak kök bekleniyordu</target>
         <note>{0} is the first character found in the invalid node path.</note>
       </trans-unit>
+      <trans-unit id="TreeNodeFilterPropertyOperatorOutsidePropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</source>
+        <target state="new">Filter expression '{0}' uses the '{1}' operator outside of a property expression. Compare properties inside square brackets after a node value, for example 'A[Key=Value]'.</target>
+        <note>{0} is the filter expression string. {1} is the property comparison operator, '=' or '!='. {Locked="A[Key=Value]"}</note>
+      </trans-unit>
       <trans-unit id="TreeNodeFilterUnbalancedFilterErrorMessage">
         <source>Filter expression '{0}' contains an unbalanced number of '{1}' '{2}' operators</source>
         <target state="translated">'{0}' filtre ifadesi, dengesiz sayıda '{1}' '{2}' işleci içeriyor</target>
         <note>{0} is the filter expression string. {1} and {2} are () or [] operator pairs.</note>
+      </trans-unit>
+      <trans-unit id="TreeNodeFilterUnexpectedPropertyExpressionErrorMessage">
+        <source>Filter expression '{0}' contains a property expression that does not directly follow a node value. Write a single property expression right after the value it applies to, for example 'A[Key=Value]'.</source>
+        <target state="new">Filter expression '{0}' contains a property expression that does not directly follow a node value. Write a single property expression right after the value it applies to, for example 'A[Key=Value]'.</target>
+        <note>{0} is the filter expression string. {Locked="A[Key=Value]"}</note>
       </trans-unit>
       <trans-unit id="TreeNodeFilterUnexpectedSlashOperatorInPathSegmentErrorMessage">
         <source>Filter contains an unexpected '/' operator inside a parenthesized expression. Filter: '{0}'. To combine alternatives for one path segment, use syntax like '/A/B/C/(X|Y)'.</source>

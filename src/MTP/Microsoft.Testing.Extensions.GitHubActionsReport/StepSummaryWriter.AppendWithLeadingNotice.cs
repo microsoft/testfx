@@ -66,16 +66,11 @@ internal sealed partial class StepSummaryWriter
             byte[] pendingPayload;
             long lengthAtCapture;
 
-            IFileStream stream;
-            try
+            // Another test-host process may currently hold the summary file. Retry exactly as the plain append path
+            // does, but on the shared attempt counter, which the staging retries below also spend.
+            (bool opened, IFileStream stream) = await TryOpenAsync(Path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, attempt, cancellationToken).ConfigureAwait(false);
+            if (!opened)
             {
-                stream = _fileSystem.NewFileStream(Path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
-            }
-            catch (IOException) when (attempt < _maxAttempts)
-            {
-                // Another test-host process currently holds the summary file. Back off briefly and retry, exactly
-                // as the plain append path does, so this project's section is written intact once it is released.
-                await Task.Delay(_retryDelay, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
