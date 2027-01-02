@@ -134,10 +134,20 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
     }
 
     private static bool HasNameCollision(SyntaxNode declaration, ConstructorUpdate update, SemanticModel model, CancellationToken cancellationToken)
-        => declaration.DescendantTokens(node => node == declaration || node is not MemberDeclarationSyntax).Any(token => token.IsKind(SyntaxKind.IdentifierToken)
+    {
+        return declaration.DescendantTokens(node => node == declaration || node is not MemberDeclarationSyntax).Any(token => token.IsKind(SyntaxKind.IdentifierToken)
             && ((update.AddedCallerFilePath && token.ValueText == CallerFilePathParameterName)
                 || (update.AddedCallerLineNumber && token.ValueText == CallerLineNumberParameterName))
-            && model.GetDeclaredSymbol(token.Parent!, cancellationToken) is IParameterSymbol or ILocalSymbol or IRangeVariableSymbol or IMethodSymbol { MethodKind: MethodKind.LocalFunction });
+            && (token.Parent is IdentifierNameSyntax name
+                ? WouldShadowMember(name)
+                : model.GetDeclaredSymbol(token.Parent!, cancellationToken) is IParameterSymbol or ILocalSymbol or IRangeVariableSymbol or IMethodSymbol { MethodKind: MethodKind.LocalFunction }));
+
+        // A bare member reference can silently rebind to the new parameter even when the code still compiles.
+        bool WouldShadowMember(IdentifierNameSyntax name)
+            => name.Parent is not (MemberBindingExpressionSyntax or NameColonSyntax or NameEqualsSyntax)
+                && (name.Parent is not MemberAccessExpressionSyntax access || access.Name != name)
+                && model.GetSymbolInfo(name, cancellationToken).Symbol is IFieldSymbol or IPropertySymbol or IEventSymbol or IMethodSymbol;
+    }
 
     private static bool HasSignatureCollision(IMethodSymbol target, ConstructorUpdate update, Compilation compilation, HashSet<SyntaxNode> declarations, CancellationToken cancellationToken)
     {
@@ -222,31 +232,33 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationFixer : C
 
     private static async Task<bool> RequiresParameterlessConstructorAsync(INamedTypeSymbol type, Solution solution, CancellationToken cancellationToken)
     {
-        // A new() constraint references the type, not its constructor. Optional parameters don't satisfy it.
+        // A new() constraint needs a real parameterless constructor. Inferred calls can use a local
+        // rather than mention the type at the call site, so inspect bound calls in each referencing document.
         IEnumerable<ReferencedSymbol> references = await SymbolFinder.FindReferencesAsync(type, solution, cancellationToken).ConfigureAwait(false);
-        foreach (ReferenceLocation reference in references.SelectMany(r => r.Locations))
+        foreach (Document document in references.SelectMany(r => r.Locations).Select(r => r.Document).Distinct())
         {
-            SyntaxNode root = await reference.Document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
-            TypeSyntax? argument = root.FindToken(reference.Location.SourceSpan.Start).Parent?.FirstAncestorOrSelf<TypeSyntax>(t => t.Parent is TypeArgumentListSyntax);
-            if (argument?.Parent is not TypeArgumentListSyntax { Parent: GenericNameSyntax name } arguments)
+            SyntaxNode root = await document.GetRequiredSyntaxRootAsync(cancellationToken).ConfigureAwait(false);
+            SemanticModel model = await document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
+            foreach (SyntaxNode node in root.DescendantNodes().Where(node => node is GenericNameSyntax or InvocationExpressionSyntax))
             {
-                continue;
-            }
-
-            SemanticModel model = await reference.Document.GetRequiredSemanticModelAsync(cancellationToken).ConfigureAwait(false);
-            ImmutableArray<ITypeParameterSymbol> parameters = model.GetSymbolInfo(name, cancellationToken).Symbol switch
-            {
-                IMethodSymbol method => method.TypeParameters,
-                INamedTypeSymbol namedType => namedType.TypeParameters,
-                _ => [],
-            };
-            if (parameters.Length == arguments.Arguments.Count && parameters[arguments.Arguments.IndexOf(argument)].HasConstructorConstraint)
-            {
-                return true;
+                bool requiresConstructor = model.GetSymbolInfo(node, cancellationToken).Symbol switch
+                {
+                    IMethodSymbol { IsGenericMethod: true } method => RequiresConstructor(method.TypeParameters, method.TypeArguments),
+                    INamedTypeSymbol namedType => RequiresConstructor(namedType.TypeParameters, namedType.TypeArguments),
+                    _ => false,
+                };
+                if (requiresConstructor)
+                {
+                    return true;
+                }
             }
         }
 
         return false;
+
+        bool RequiresConstructor(ImmutableArray<ITypeParameterSymbol> parameters, ImmutableArray<ITypeSymbol> arguments)
+            => parameters.Any(parameter => parameter.HasConstructorConstraint
+                && SymbolEqualityComparer.Default.Equals(arguments[parameter.Ordinal].OriginalDefinition, type.OriginalDefinition));
     }
 
     private static async Task<Solution> AddCallerInfoParametersAsync(Solution originalSolution, IEnumerable<Diagnostic> diagnostics, bool isSingleFix, CancellationToken cancellationToken)

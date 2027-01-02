@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CodeActions;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using VerifyCS = MSTest.Analyzers.Test.CSharpCodeFixVerifier<
     MSTest.Analyzers.TestMethodAttributeShouldPropagateSourceInformationAnalyzer,
@@ -1290,6 +1291,70 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
     }
 
     [TestMethod]
+    public async Task WhenBaseAssignsCallerLineNumber_SingleFixPreservesFieldBinding()
+    {
+        const string baseCode = """
+            using System.Runtime.CompilerServices;
+            using Microsoft.VisualStudio.TestTools.UnitTesting;
+
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public int callerLineNumber;
+                protected BaseAttribute() { callerLineNumber = 42; }
+            }
+            """;
+        using var workspace = new AdhocWorkspace();
+        Document document = await AnalyzerContinuationTestHelpers.CreateDocumentAsync(workspace, $$"""
+            {{baseCode}}
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute() : base() { }
+            }
+            """);
+        ImmutableArray<Diagnostic> diagnostics = await AnalyzerContinuationTestHelpers.AnalyzeAsync(
+            document, new TestMethodAttributeShouldPropagateSourceInformationAnalyzer());
+        Assert.HasCount(2, diagnostics);
+        CodeAction action = Assert.ContainsSingle(await AnalyzerContinuationTestHelpers.GetActionsAsync(
+            document, diagnostics[1], new TestMethodAttributeShouldPropagateSourceInformationFixer()));
+        Document changed = await AnalyzerContinuationTestHelpers.ApplyAsync(document, action);
+
+        SemanticModel model = (await changed.GetSemanticModelAsync())!;
+        AssignmentExpressionSyntax assignment = Assert.ContainsSingle((await model.SyntaxTree.GetRootAsync()).DescendantNodes().OfType<AssignmentExpressionSyntax>());
+        Assert.IsInstanceOfType<IFieldSymbol>(model.GetSymbolInfo(assignment.Left).Symbol);
+        await AnalyzerContinuationTestHelpers.AssertSourceAsync(changed, $$"""
+            {{baseCode}}
+
+            public class DerivedAttribute : BaseAttribute
+            {
+                public DerivedAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base() { }
+            }
+            """);
+    }
+
+    [TestMethod]
+    public async Task WhenBaseAssignsQualifiedField_SingleFixForwardsCallerInfo()
+    {
+        const string baseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public int callerLineNumber;
+                protected BaseAttribute() { this.callerLineNumber = 42; }
+            }
+            """;
+        const string fixedBaseType = """
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public int callerLineNumber;
+                protected BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1)
+                    : base(callerFilePath, callerLineNumber) { this.callerLineNumber = 42; }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber");
+    }
+
+    [TestMethod]
     public async Task WhenBaseIsGenerated_SingleFixChangesOnlyHandwrittenDerivedConstructor()
     {
         const string generated = """
@@ -1346,6 +1411,57 @@ public sealed class TestMethodAttributeShouldPropagateSourceInformationAnalyzerT
             """;
 
         await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    [DataRow("return Create(new BaseAttribute());", DisplayName = "InferredFromObjectCreation")]
+    [DataRow("var value = new BaseAttribute(); return Create(value);", DisplayName = "InferredFromLocal")]
+    public async Task WhenBaseIsInferredWithNewConstraint_SingleFixPreservesParameterlessConstructor(string body)
+    {
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute() { }
+            }
+
+            public static class Factory
+            {
+                private static T Create<T>(T value) where T : new() => new T();
+                public static BaseAttribute Make() { {{body}} }
+            }
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, baseType, string.Empty, string.Empty, ["BaseAttribute"]);
+    }
+
+    [TestMethod]
+    public async Task WhenOnlyOtherInferredTypeHasNewConstraint_SingleFixForwardsCallerInfo()
+    {
+        const string factory = """
+            public static class Factory
+            {
+                private static T Create<T, U>(T value, U other) where U : new() => value;
+                public static BaseAttribute Make() => Create(new BaseAttribute(), new object());
+            }
+            """;
+        string baseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute() { }
+            }
+
+            {{factory}}
+            """;
+        string fixedBaseType = $$"""
+            public class BaseAttribute : TestMethodAttribute
+            {
+                public BaseAttribute([CallerFilePath] string callerFilePath = "", [CallerLineNumber] int callerLineNumber = -1) : base(callerFilePath, callerLineNumber) { }
+            }
+
+            {{factory}}
+            """;
+
+        await VerifyDerivedConstructorFixAsync(baseType, fixedBaseType, string.Empty, "callerFilePath, callerLineNumber");
     }
 
     [TestMethod]
