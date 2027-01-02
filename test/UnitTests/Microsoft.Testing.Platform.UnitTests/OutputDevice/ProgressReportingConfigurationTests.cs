@@ -13,6 +13,27 @@ namespace Microsoft.Testing.Platform.UnitTests;
 public sealed class ProgressReportingConfigurationTests
 {
     [TestMethod]
+    [DataRow("1", true)]
+    [DataRow("true", true)]
+    [DataRow(" TRUE ", true)]
+    [DataRow("on", true)]
+    [DataRow("enable", true)]
+    [DataRow(null, false)]
+    [DataRow("", false)]
+    [DataRow("   ", false)]
+    [DataRow("0", false)]
+    [DataRow("false", false)]
+    [DataRow("off", false)]
+    [DataRow("yes", false)]
+    public void IsScrollRegionEnabled_AcceptsOnlyOnValues(string? value, bool expected)
+    {
+        var environment = new Mock<IEnvironment>();
+        environment.Setup(e => e.GetEnvironmentVariable(ProgressReportingConfiguration.MTP_PROGRESS_SCROLL_REGION)).Returns(value);
+
+        Assert.AreEqual(expected, ProgressReportingConfiguration.IsScrollRegionEnabled(environment.Object));
+    }
+
+    [TestMethod]
     [DataRow(null, null, 60, DisplayName = "Nothing set uses default")]
     [DataRow(null, "15", 15, DisplayName = "Config used when env var unset")]
     [DataRow(null, "0", 0, DisplayName = "Config 0 disables")]
