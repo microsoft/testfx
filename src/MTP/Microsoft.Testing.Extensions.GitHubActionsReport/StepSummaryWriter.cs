@@ -62,22 +62,60 @@ internal sealed partial class StepSummaryWriter
     /// <summary>
     /// Acquires <see cref="GetSummaryLockPath"/>, retrying while another writer holds it.
     /// </summary>
-    private async Task<IFileStream> AcquireSummaryLockAsync(
+    private Task<IFileStream> AcquireSummaryLockAsync(
+        CancellationToken cancellationToken)
+        => OpenWithRetryAsync(GetSummaryLockPath(), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None, cancellationToken);
+
+    /// <summary>
+    /// Opens <paramref name="path"/>, retrying on a sharing violation until <see cref="_maxAttempts"/> is reached.
+    /// </summary>
+    /// <remarks>
+    /// Only for callers whose attempt budget covers the open alone. Callers that also spend attempts on later
+    /// retries of their own use <see cref="TryOpenAsync"/> with their shared counter instead.
+    /// </remarks>
+    private async Task<IFileStream> OpenWithRetryAsync(
+        string path,
+        FileMode mode,
+        FileAccess access,
+        FileShare share,
         CancellationToken cancellationToken)
     {
-        string lockPath = GetSummaryLockPath();
         for (int attempt = 1; ; attempt++)
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            try
+            (bool opened, IFileStream stream) = await TryOpenAsync(path, mode, access, share, attempt, cancellationToken).ConfigureAwait(false);
+            if (opened)
             {
-                return _fileSystem.NewFileStream(lockPath, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+                return stream;
             }
-            catch (IOException) when (attempt < _maxAttempts)
-            {
-                await Task.Delay(_retryDelay, cancellationToken).ConfigureAwait(false);
-            }
+        }
+    }
+
+    /// <summary>
+    /// Makes one attempt to open <paramref name="path"/>.
+    /// </summary>
+    /// <returns>
+    /// The opened stream; or <c>Opened</c> set to <see langword="false"/> when the file is held by another writer and
+    /// attempts remain, in which case the retry delay has already elapsed and the caller should try again. On the last
+    /// attempt the sharing violation propagates.
+    /// </returns>
+    private async Task<(bool Opened, IFileStream Stream)> TryOpenAsync(
+        string path,
+        FileMode mode,
+        FileAccess access,
+        FileShare share,
+        int attempt,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return (true, _fileSystem.NewFileStream(path, mode, access, share));
+        }
+        catch (IOException) when (attempt < _maxAttempts)
+        {
+            await Task.Delay(_retryDelay, cancellationToken).ConfigureAwait(false);
+            return (false, null!);
         }
     }
 }
